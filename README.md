@@ -18,7 +18,9 @@ screen and try to hold the line before the horde tears the wall down.
 - **Kill enemies** before they reach the wall.
 - Enemies that reach the wall **attack it** and chip away its integrity.
 - When the wall's health hits zero, the run ends.
-- Clear a wave and **choose one of three upgrades** to get stronger.
+- Clear a wave and the game **stops**: choose one of three upgrades, then
+  **continue to the next wave** or **return to the main menu**.
+- Press **Esc** or **P**, or click the pause button, to pause at any time.
 
 Scores are awarded per kill, with tougher enemies worth more. Survive as many
 waves as you can.
@@ -31,6 +33,9 @@ waves as you can.
   and orange boss pentagons — each with their own speed, health, and damage
 - **Destructible wall** with a live integrity bar and damage feedback
 - **Wave progression** with escalating enemy counts and a boss every fifth wave
+- **Between-wave pause screen** where you pick an upgrade, continue to the next
+  wave, or return to the main menu
+- **Pause button** (or Esc / P) with resume and main-menu options
 - **Roguelite upgrades** after each wave: damage, fire rate, multishot, piercing,
   arrow speed, wall reinforcement, repairs, and regeneration
 - **Canvas particle effects, screen shake, and neon glow**

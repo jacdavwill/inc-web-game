@@ -18,14 +18,21 @@ const els = {
     menu: document.getElementById('menu-overlay'),
     upgrade: document.getElementById('upgrade-overlay'),
     upgradeTitle: document.getElementById('upgrade-title'),
+    upgradeHint: document.getElementById('upgrade-hint'),
     upgradeCards: document.getElementById('upgrade-cards'),
+    pause: document.getElementById('pause-overlay'),
     gameover: document.getElementById('gameover-overlay'),
     finalWave: document.getElementById('final-wave'),
     finalScore: document.getElementById('final-score'),
     finalKills: document.getElementById('final-kills'),
     versionTag: document.getElementById('version-tag'),
     btnStart: document.getElementById('btn-start'),
-    btnRestart: document.getElementById('btn-restart')
+    btnRestart: document.getElementById('btn-restart'),
+    btnPause: document.getElementById('btn-pause'),
+    btnResume: document.getElementById('btn-resume'),
+    btnPauseMenu: document.getElementById('btn-pause-menu'),
+    btnWaveMenu: document.getElementById('btn-wave-menu'),
+    btnWaveContinue: document.getElementById('btn-wave-continue')
 };
 
 // ---------- Tunable constants ----------
@@ -54,7 +61,7 @@ let wallW = 72;
 const origin = { x: 84, y: 0 };
 
 // ---------- Game state ----------
-const STATE = { MENU: 'menu', PLAYING: 'playing', UPGRADE: 'upgrade', GAMEOVER: 'gameover' };
+const STATE = { MENU: 'menu', PLAYING: 'playing', UPGRADE: 'upgrade', PAUSED: 'paused', GAMEOVER: 'gameover' };
 let state = STATE.MENU;
 
 let wall = { max: START_WALL_HP, health: START_WALL_HP };
@@ -431,11 +438,15 @@ function pickUpgrades(count) {
     return chosen;
 }
 
+let upgradeChosen = false;
+
 function openUpgrade() {
     state = STATE.UPGRADE;
+    upgradeChosen = false;
     const choices = pickUpgrades(3);
 
     els.upgradeTitle.textContent = `WAVE ${wave} CLEARED`;
+    els.upgradeHint.textContent = 'Choose an upgrade, then head to the next wave — or return to the main menu.';
     els.upgradeCards.innerHTML = '';
 
     for (const upgrade of choices) {
@@ -448,16 +459,67 @@ function openUpgrade() {
             <span class="card-desc">${upgrade.desc}</span>
         `;
         card.addEventListener('click', () => {
+            if (upgradeChosen) return;
+            upgradeChosen = true;
             upgrade.apply();
             updateHUD();
-            hideOverlays();
-            state = STATE.PLAYING;
-            startNextWave();
+
+            card.classList.add('selected');
+            Array.from(els.upgradeCards.children).forEach(child => {
+                if (child !== card) child.classList.add('dimmed');
+            });
+            els.upgradeHint.textContent = `${upgrade.name} installed. Continue when you're ready.`;
         });
         els.upgradeCards.appendChild(card);
     }
 
     showOverlay(els.upgrade);
+}
+
+function continueFromWave() {
+    if (state !== STATE.UPGRADE) return;
+    hideOverlays();
+    state = STATE.PLAYING;
+    startNextWave();
+}
+
+// ---------- Pause / menu ----------
+function pauseGame() {
+    if (state !== STATE.PLAYING) return;
+    state = STATE.PAUSED;
+    showOverlay(els.pause);
+}
+
+function resumeGame() {
+    if (state !== STATE.PAUSED) return;
+    hideOverlays();
+    state = STATE.PLAYING;
+    lastTime = performance.now();
+}
+
+function returnToMenu() {
+    hideOverlays();
+
+    state = STATE.MENU;
+    enemies = [];
+    arrows = [];
+    particles = [];
+    spawnQueue = [];
+    spawnIndex = 0;
+    waveClearTimer = 0;
+    wave = 0;
+    score = 0;
+    kills = 0;
+    bannerTimer = 0;
+    shake = 0;
+    flash = 0;
+
+    wall.max = START_WALL_HP;
+    wall.health = START_WALL_HP;
+    player.regen = 0;
+
+    updateHUD();
+    showOverlay(els.menu);
 }
 
 // ---------- HUD / overlays ----------
@@ -495,6 +557,7 @@ function showOverlay(el) {
 function hideOverlays() {
     els.menu.classList.add('hidden');
     els.upgrade.classList.add('hidden');
+    els.pause.classList.add('hidden');
     els.gameover.classList.add('hidden');
 }
 
@@ -505,15 +568,15 @@ function showBanner(text) {
 
 // ---------- Update ----------
 function update(dt) {
-    updateParticles(dt);
-    shake = Math.max(0, shake - dt * 55);
-    flash = Math.max(0, flash - dt * 2.6);
-    if (bannerTimer > 0) bannerTimer -= dt;
-
     if (state !== STATE.PLAYING) {
         updateAim();
         return;
     }
+
+    updateParticles(dt);
+    shake = Math.max(0, shake - dt * 55);
+    flash = Math.max(0, flash - dt * 2.6);
+    if (bannerTimer > 0) bannerTimer -= dt;
 
     updateAim();
 
@@ -972,10 +1035,28 @@ document.addEventListener('visibilitychange', () => {
 
 els.btnStart.addEventListener('click', beginGame);
 els.btnRestart.addEventListener('click', beginGame);
+els.btnPause.addEventListener('click', pauseGame);
+els.btnResume.addEventListener('click', resumeGame);
+els.btnPauseMenu.addEventListener('click', returnToMenu);
+els.btnWaveMenu.addEventListener('click', returnToMenu);
+els.btnWaveContinue.addEventListener('click', continueFromWave);
+
+window.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+    if (key === 'escape' || key === 'p') {
+        if (state === STATE.PLAYING) {
+            e.preventDefault();
+            pauseGame();
+        } else if (state === STATE.PAUSED) {
+            e.preventDefault();
+            resumeGame();
+        }
+    }
+});
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.0.0';
+    const version = 'v2.1.0';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
@@ -1016,7 +1097,11 @@ if (new URLSearchParams(location.search).has('debug')) {
         forceWaveClear() { enemies = []; spawnQueue = []; spawnIndex = 0; waveClearTimer = 0.89; },
         damageWall(n) { damageWall(n, wallW + 6, H / 2); },
         healWall() { wall.health = wall.max; updateHUD(); },
-        beginGame() { beginGame(); }
+        beginGame() { beginGame(); },
+        pause() { pauseGame(); },
+        resume() { resumeGame(); },
+        continueWave() { continueFromWave(); },
+        menu() { returnToMenu(); }
     };
 }
 
