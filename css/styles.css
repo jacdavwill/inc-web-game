@@ -993,6 +993,11 @@ body.in-menu #btn-pause {
     color: var(--text-dim);
 }
 
+.final-stat.cores span {
+    color: var(--yellow);
+    text-shadow: 0 0 16px rgba(255, 225, 77, 0.7);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 720px) {
     #hud {

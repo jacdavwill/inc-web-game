@@ -30,6 +30,7 @@ const els = {
     finalWave: document.getElementById('final-wave'),
     finalScore: document.getElementById('final-score'),
     finalKills: document.getElementById('final-kills'),
+    finalCores: document.getElementById('final-cores'),
     versionTag: document.getElementById('version-tag'),
     btnBattlefield: document.getElementById('btn-battlefield'),
     btnUpgrades: document.getElementById('btn-upgrades'),
@@ -202,6 +203,15 @@ function refreshCores() {
 function grantWaveCores() {
     const bounty = 1 + 0.1 * metaLevel('scavenger');
     const earned = Math.round((4 + wave) * bounty);
+    meta.cores += earned;
+    saveMeta();
+    refreshCores();
+    return earned;
+}
+
+function grantRunCores() {
+    const bounty = 1 + 0.1 * metaLevel('scavenger');
+    const earned = Math.max(2, Math.round((wave * 2 + score / 300) * bounty));
     meta.cores += earned;
     saveMeta();
     refreshCores();
@@ -504,6 +514,7 @@ function gameOver() {
     els.finalWave.textContent = wave;
     els.finalScore.textContent = score;
     els.finalKills.textContent = kills;
+    els.finalCores.textContent = `+${grantRunCores()}`;
     showOverlay(els.gameover);
 }
 
@@ -1226,7 +1237,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.0';
+    const version = 'v2.2.1';
     let sha = 'unknown';
     try {
         const controller = new AbortController();

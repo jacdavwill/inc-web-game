@@ -24,8 +24,9 @@ cores on permanent upgrades.
 - When the wall's health hits zero, the run ends.
 - Clear a wave and the game **stops**: choose one of three upgrades, then
   **continue to the next wave** or **return to the main menu**.
-- Every cleared wave awards **cores**. Spend them in the main-menu **Upgrades**
-  shop on permanent bonuses that apply to every future run.
+- Every cleared wave awards **cores**, and a run that ends in a breach still pays
+  a smaller bonus. Spend them in the main-menu **Upgrades** shop on permanent
+  bonuses that apply to every future run.
 - Press **Esc** or **P**, or click the pause button, to pause at any time.
 
 Scores are awarded per kill, with tougher enemies worth more. Survive as many
