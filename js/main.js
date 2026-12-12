@@ -103,7 +103,7 @@ async function updateVersionTag() {
     const tagEl = document.getElementById('version-tag');
     if (!tagEl) return;
     
-    const version = 'v1.0.0';
+    const version = 'v1.0.1';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
