@@ -466,6 +466,12 @@ const RARITY_COLORS = {
 
 const HOVER_CAPABLE = window.matchMedia('(hover: hover)').matches;
 
+// Keep cleared boulders in the grid until the pointer leaves, so the grid
+// does not reflow a new boulder under a stationary cursor and auto-mine it.
+resourceNodesContainer.addEventListener('mouseleave', () => {
+    resourceNodesContainer.querySelectorAll('.boulder.cleared').forEach(el => el.remove());
+});
+
 function getBoulderEl(nodeId) {
     return resourceNodesContainer.querySelector(`[data-node-id="${nodeId}"]`);
 }
@@ -677,7 +683,6 @@ function completeMining(node) {
         el.style.setProperty('--progress', 100);
         el.classList.remove('mining');
         el.classList.add('cleared');
-        setTimeout(() => el.remove(), 450);
     }
     
     if (gameState.dungeon.nodes.length === 0) {
