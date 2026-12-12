@@ -466,11 +466,8 @@ const RARITY_COLORS = {
 
 const HOVER_CAPABLE = window.matchMedia('(hover: hover)').matches;
 
-// Keep cleared boulders in the grid until the pointer leaves, so the grid
-// does not reflow a new boulder under a stationary cursor and auto-mine it.
-resourceNodesContainer.addEventListener('mouseleave', () => {
-    resourceNodesContainer.querySelectorAll('.boulder.cleared').forEach(el => el.remove());
-});
+// Depleted boulders stay in the grid (invisible and non-interactive) so the
+// remaining boulders never shift position. The grid is rebuilt on the next run.
 
 function getBoulderEl(nodeId) {
     return resourceNodesContainer.querySelector(`[data-node-id="${nodeId}"]`);
