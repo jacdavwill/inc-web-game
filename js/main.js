@@ -78,6 +78,10 @@ document.addEventListener('DOMContentLoaded', () => {
     loadGame();
     switchTab('dungeon');
     renderDungeonLevels();
+    if (gameState.dungeon.currentLevel) {
+        renderDungeon();
+        renderResourceNodes();
+    }
     renderUpgrades();
     renderStats();
     renderEpics();
@@ -436,75 +440,113 @@ function renderDungeon() {
     dungeonActive.style.display = 'block';
     
     const dungeon = getDungeonLevel(gameState.dungeon.currentLevel.level);
-    
+    const remaining = gameState.dungeon.nodes.length;
+
     document.getElementById('dungeon-active-header').innerHTML = `
         <h2>Dungeon Level ${dungeon.level}: ${dungeon.name}</h2>
+        <p class="dungeon-hint">Hover over a boulder to mine it. Move away to pause.</p>
+        <div class="dungeon-status">
+            <span id="boulders-remaining">${remaining} boulder${remaining === 1 ? '' : 's'} remaining</span>
+            <span id="mining-readout">Hover a boulder to start mining</span>
+        </div>
         <div id="dungeon-actions">
             <button id="btn-exit-dungeon" class="btn-exit-dungeon">Exit Early</button>
-            <button id="btn-complete-dungeon" class="btn-complete-dungeon" ${gameState.dungeon.nodes.length > 0 ? 'disabled' : ''}>Complete Dungeon</button>
+            <button id="btn-complete-dungeon" class="btn-complete-dungeon" ${remaining > 0 ? 'disabled' : ''}>Complete Dungeon</button>
         </div>
     `;
 }
 
+// Ore vein colors by rarity
+const RARITY_COLORS = {
+    Common: '#9ca3af',
+    Uncommon: '#4ade80',
+    Rare: '#60a5fa',
+    'Very Rare': '#c084fc'
+};
+
+const HOVER_CAPABLE = window.matchMedia('(hover: hover)').matches;
+
+function getBoulderEl(nodeId) {
+    return resourceNodesContainer.querySelector(`[data-node-id="${nodeId}"]`);
+}
+
+function updateDungeonStatus() {
+    const remaining = gameState.dungeon.nodes.length;
+    const remainingEl = document.getElementById('boulders-remaining');
+    if (remainingEl) {
+        remainingEl.textContent = `${remaining} boulder${remaining === 1 ? '' : 's'} remaining`;
+    }
+    const completeBtn = document.getElementById('btn-complete-dungeon');
+    if (completeBtn) {
+        completeBtn.disabled = remaining > 0;
+    }
+}
+
+function updateMiningReadout(node) {
+    const readout = document.getElementById('mining-readout');
+    if (!readout) return;
+
+    if (node && node.miningState === 'mining') {
+        const resource = getResource(node.resourceId);
+        readout.textContent = `Mining ${resource ? resource.name : 'resource'}… ${Math.floor(node.miningProgress)}%`;
+    } else if (gameState.dungeon.completed) {
+        readout.textContent = 'All boulders cleared! Complete the dungeon.';
+    } else {
+        readout.textContent = 'Hover a boulder to start mining';
+    }
+}
+
 function renderResourceNodes() {
     resourceNodesContainer.innerHTML = '';
-    
+
     gameState.dungeon.nodes.forEach(node => {
         const resource = getResource(node.resourceId);
-        const nodeDiv = document.createElement('div');
-        nodeDiv.className = 'resource-node' + (node.miningState === 'mining' ? ' mining' : ' selectable');
-        nodeDiv.dataset.nodeId = node.id;
-        
-        const name = document.createElement('div');
-        name.className = 'resource-name';
-        name.textContent = resource.name;
-        
-        const quantity = document.createElement('div');
-        quantity.className = 'resource-quantity';
-        quantity.textContent = `Quantity: ${formatNumber(node.quantity)}`;
-        
-        const status = document.createElement('div');
-        status.className = 'mining-status';
-        status.textContent = node.miningState === 'mining' ? `Mining... ${Math.floor(node.miningProgress)}%` : 'Not Mining';
-        
-        nodeDiv.appendChild(name);
-        nodeDiv.appendChild(quantity);
-        nodeDiv.appendChild(status);
-        
-        // Mine/Siphon button
-        const mineBtn = document.createElement('button');
-        mineBtn.textContent = node.miningState === 'mining' ? 'Stop' : (resource.type === 'Mana' ? 'Siphon' : 'Mine');
-        mineBtn.addEventListener('click', () => {
-            if (node.miningState === 'mining') {
-                stopMining(node.id);
-            } else {
-                startMining(node.id);
-            }
-            renderResourceNodes();
-        });
-        nodeDiv.appendChild(mineBtn);
-        
-        // Progress bar at bottom
-        const progressContainer = document.createElement('div');
-        progressContainer.className = 'progress-container';
-        const progressBar = document.createElement('div');
-        progressBar.className = 'progress-bar';
-        progressBar.style.width = node.miningState === 'mining' ? node.miningProgress + '%' : '0%';
-        progressContainer.appendChild(progressBar);
-        nodeDiv.appendChild(progressContainer);
-        
-        nodeDiv.addEventListener('click', (e) => {
-            if (e.target.tagName === 'BUTTON') return;
-            if (node.miningState === 'mining') {
-                stopMining(node.id);
-            } else {
-                startMining(node.id);
-            }
-            renderResourceNodes();
-        });
-        
-        resourceNodesContainer.appendChild(nodeDiv);
+        if (!resource) return;
+
+        const boulder = document.createElement('button');
+        boulder.type = 'button';
+        boulder.className = 'boulder';
+        boulder.dataset.nodeId = node.id;
+        boulder.style.setProperty('--progress', node.miningProgress || 0);
+        boulder.style.setProperty('--ore', RARITY_COLORS[resource.rarity] || '#9ca3af');
+        boulder.style.setProperty('--rot', (Math.random() * 10 - 5).toFixed(1) + 'deg');
+        boulder.style.setProperty('--scale', (0.92 + Math.random() * 0.14).toFixed(2));
+        boulder.setAttribute(
+            'aria-label',
+            `${resource.name} boulder, ${node.quantity} ${resource.type === 'Mana' ? 'mana' : 'units'}. Hover to mine.`
+        );
+
+        boulder.innerHTML = `
+            <span class="boulder-shape">
+                <span class="boulder-ore"></span>
+                <span class="boulder-fill"></span>
+                <span class="boulder-cracks"></span>
+            </span>
+            <span class="boulder-tooltip">${resource.name} · ${node.quantity} ${resource.type === 'Mana' ? 'MP' : 'units'}</span>
+        `;
+
+        if (node.miningState === 'mining') {
+            boulder.classList.add('mining');
+        }
+
+        boulder.addEventListener('mouseenter', () => startMining(node.id));
+        boulder.addEventListener('mouseleave', () => pauseMining(node));
+
+        // Touch devices have no hover: tap to start/stop mining instead.
+        if (!HOVER_CAPABLE) {
+            boulder.addEventListener('click', () => {
+                if (node.miningState === 'mining') {
+                    pauseMining(node);
+                } else {
+                    startMining(node.id);
+                }
+            });
+        }
+
+        resourceNodesContainer.appendChild(boulder);
     });
+
+    updateDungeonStatus();
 }
 
 // Dungeon Game Logic
@@ -512,24 +554,27 @@ function enterDungeon(level) {
     const dungeon = getDungeonLevel(level);
     if (!dungeon) return;
     
-    // Reset complete button state
-    const completeBtn = document.getElementById('btn-complete-dungeon');
-    if (completeBtn) {
-        completeBtn.disabled = true;
-        completeBtn.textContent = 'Complete Dungeon';
-    }
-    
-    // Generate 3 random resource nodes
+    // Generate a grid of little resource boulders
     const availableResources = dungeon.availableResources || RESOURCES.filter(r => r.rarity === 'Common').map(r => r.id);
     const nodes = [];
+    const boulderCount = 12;
+    // Rarer ores hold fewer units, so every boulder takes a similar time to mine
+    const quantityByRarity = {
+        'Common': [3, 6],
+        'Uncommon': [2, 4],
+        'Rare': [2, 3],
+        'Very Rare': [1, 2]
+    };
     
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < boulderCount; i++) {
         const randomResourceId = availableResources[Math.floor(Math.random() * availableResources.length)];
         const resource = getResource(randomResourceId);
-        const quantity = Math.floor(Math.random() * 41) + 10; // 10-50
+        if (!resource) continue;
+        const [minQty, maxQty] = quantityByRarity[resource.rarity] || [2, 4];
+        const quantity = Math.floor(Math.random() * (maxQty - minQty + 1)) + minQty;
         
         nodes.push({
-            id: 'node-' + Date.now() + '-' + i,
+            id: 'boulder-' + Date.now() + '-' + i,
             resourceId: randomResourceId,
             quantity: quantity,
             cleared: false,
@@ -545,56 +590,67 @@ function enterDungeon(level) {
     
     renderDungeon();
     renderResourceNodes();
+    saveGame();
 }
 
 function startMining(nodeId) {
     const node = gameState.dungeon.nodes.find(n => n.id === nodeId);
-    if (!node || node.cleared) return;
+    if (!node || node.cleared || node.miningState === 'mining') return;
     
     const resource = getResource(node.resourceId);
     if (!resource) return;
     
-    // Stop mining on any other node
+    // Pause any other boulder that is currently being mined
     gameState.dungeon.nodes.forEach(n => {
         if (n.id !== nodeId && n.miningState === 'mining') {
-            if (n.miningInterval) {
-                clearInterval(n.miningInterval);
-                n.miningInterval = null;
-            }
-            n.miningState = 'idle';
-            n.miningProgress = 0;
+            pauseMining(n);
         }
     });
     
     node.miningState = 'mining';
-    node.miningProgress = 0;
+    node.miningProgress = node.miningProgress || 0;
     
-    // Mining duration: 1 second per quantity for common resources (scales by rarity)
+    const boulder = getBoulderEl(node.id);
+    if (boulder) boulder.classList.add('mining');
+    updateMiningReadout(node);
+    
+    // Mining duration: 1 second per unit for common resources (scales by rarity)
     const durationMs = node.quantity * resource.miningTime;
+    const increment = (CONFIG.MINE_TICK_MS / durationMs) * 100;
     const tickInterval = setInterval(() => {
-        const increment = 100 / (durationMs / CONFIG.MINE_TICK_MS);
-        node.miningProgress += increment;
+        if (node.miningState !== 'mining' || node.cleared) return;
+        
+        node.miningProgress = Math.min(100, node.miningProgress + increment);
+        const el = getBoulderEl(node.id);
+        if (el) el.style.setProperty('--progress', node.miningProgress);
+        updateMiningReadout(node);
+        
         if (node.miningProgress >= 100) {
-            clearInterval(node.miningInterval);
-            node.miningState = 'idle';
-            node.miningProgress = 100;
             completeMining(node);
         }
-        renderResourceNodes();
     }, CONFIG.MINE_TICK_MS);
     
     node.miningInterval = tickInterval;
 }
 
-function stopMining(nodeId) {
-    const node = gameState.dungeon.nodes.find(n => n.id === nodeId);
-    if (!node || node.cleared) return;
+// Pausing keeps progress so re-hovering a boulder resumes where it left off
+function pauseMining(node) {
+    if (!node) return;
     if (node.miningInterval) {
         clearInterval(node.miningInterval);
         node.miningInterval = null;
     }
-    node.miningState = 'idle';
-    node.miningProgress = 0;
+    if (node.miningState === 'mining') {
+        node.miningState = 'idle';
+    }
+    const boulder = getBoulderEl(node.id);
+    if (boulder) boulder.classList.remove('mining');
+    updateMiningReadout(null);
+}
+
+function stopMining(nodeId) {
+    const node = gameState.dungeon.nodes.find(n => n.id === nodeId);
+    pauseMining(node);
 }
 
 function completeMining(node) {
@@ -604,30 +660,35 @@ function completeMining(node) {
     }
     node.miningState = 'idle';
     node.miningProgress = 100;
+    node.cleared = true;
     
     const resource = getResource(node.resourceId);
-    if (!resource) return;
+    if (resource) {
+        // Gain resources immediately, so they are kept even if the player exits early
+        gameState.resources[node.resourceId] = (gameState.resources[node.resourceId] || 0) + node.quantity;
+        gameState.credits += node.quantity * 2; // Bonus credits for clearing boulders
+    }
     
-    // Gain resources
-    gameState.resources[node.resourceId] = (gameState.resources[node.resourceId] || 0) + node.quantity;
-    gameState.credits += node.quantity * 2; // Bonus credits for clearing nodes
-    
-    // Remove the node
+    // Remove the boulder from the dungeon
     gameState.dungeon.nodes = gameState.dungeon.nodes.filter(n => n.id !== node.id);
     
-    // Re-render
-    renderResourceNodes();
-    renderStats();
+    const el = getBoulderEl(node.id);
+    if (el) {
+        el.style.setProperty('--progress', 100);
+        el.classList.remove('mining');
+        el.classList.add('cleared');
+        setTimeout(() => el.remove(), 450);
+    }
     
-    // Check if all nodes cleared
     if (gameState.dungeon.nodes.length === 0) {
         gameState.dungeon.completed = true;
-        const completeBtn = document.getElementById('btn-complete-dungeon');
-        if (completeBtn) {
-            completeBtn.disabled = false;
-            completeBtn.textContent = 'Complete Dungeon';
-        }
     }
+    
+    renderStats();
+    updateDungeonStatus();
+    updateMiningReadout(null);
+    updateCurrencyDisplay();
+    saveGame();
 }
 
 function completeDungeon() {
@@ -666,19 +727,23 @@ function completeDungeon() {
     gameState.dungeon.completed = false;
     
     generateEpicMoment();
+    renderDungeon();
     renderDungeonLevels();
     renderStats();
     renderResources();
     updateCurrencyDisplay();
+    saveGame();
 }
 
 function exitDungeon() {
     gameState.dungeon.currentLevel = null;
     gameState.dungeon.nodes = [];
     gameState.dungeon.completed = false;
+    renderDungeon();
     renderDungeonLevels();
     renderStats();
     renderResources();
+    saveGame();
 }
 
 // Generate Epic Moment
@@ -727,6 +792,16 @@ function loadGame() {
                     u.boughtAt = null;
                 }
             });
+            
+            // A dungeon saved mid-run should resume with all boulders paused
+            if (gameState.dungeon) {
+                gameState.dungeon.completed = false;
+                (gameState.dungeon.nodes || []).forEach(n => {
+                    n.miningState = 'idle';
+                    n.miningInterval = null;
+                    n.miningProgress = 0;
+                });
+            }
         } catch (e) {
             console.error('Failed to load game state:', e);
         }

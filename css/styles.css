@@ -180,19 +180,38 @@ body {
 }
 
 #dungeon-active-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 2rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        "title actions"
+        "hint actions"
+        "status actions";
+    align-items: start;
+    column-gap: 1.5rem;
+    row-gap: 0.25rem;
+    margin-bottom: 1.5rem;
 }
 
 #dungeon-active-header h2 {
+    grid-area: title;
     margin: 0;
 }
 
+#dungeon-active-header .dungeon-hint {
+    grid-area: hint;
+    margin: 0;
+}
+
+#dungeon-active-header .dungeon-status {
+    grid-area: status;
+    margin: 0.35rem 0 0;
+}
+
 #dungeon-actions {
+    grid-area: actions;
     display: flex;
     gap: 1rem;
+    align-self: center;
 }
 
 #dungeon-actions button {
@@ -220,65 +239,169 @@ body {
     color: var(--text-primary);
 }
 
-/* Resource Nodes */
+/* Mining Grid of Boulders */
 .resource-nodes-container {
     display: grid;
-    gap: 1rem;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.8rem;
+    padding: 1rem 0.25rem;
 }
 
-.resource-node {
-    background: var(--bg-primary);
-    padding: 1rem;
-    border-radius: 8px;
-    text-align: center;
-    border: 2px solid transparent;
-    transition: all 0.3s ease;
+.boulder {
+    position: relative;
     aspect-ratio: 1 / 1;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: crosshair;
+    outline: none;
     display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.4s ease, opacity 0.4s ease;
 }
 
-.resource-node.selectable:hover {
-    border-color: var(--accent-primary);
-    cursor: pointer;
+.boulder:focus-visible .boulder-shape {
+    box-shadow: 0 0 0 3px var(--accent-primary);
 }
 
-.resource-node.mining {
-    border-color: var(--accent-primary);
+.boulder-shape {
+    position: relative;
+    width: 86%;
+    height: 82%;
+    display: block;
+    overflow: hidden;
+    border-radius: 47% 53% 50% 50% / 58% 44% 56% 42%;
+    background:
+        radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 36%),
+        radial-gradient(circle at 72% 78%, rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0) 58%),
+        linear-gradient(145deg, #7c838f 0%, #565d69 42%, #363c46 100%);
+    box-shadow:
+        inset -7px -9px 14px rgba(0, 0, 0, 0.45),
+        inset 7px 9px 14px rgba(255, 255, 255, 0.14),
+        0 7px 12px rgba(0, 0, 0, 0.45);
+    transform: rotate(var(--rot, 0deg)) scale(var(--scale, 1));
+    transition: transform 0.18s ease, box-shadow 0.22s ease, filter 0.22s ease;
 }
 
-.resource-node .resource-name {
-    font-size: 1.5rem;
-    color: var(--accent-primary);
-    margin-bottom: 0.5rem;
+/* Each boulder gets a slightly different silhouette */
+.boulder:nth-child(4n+1) .boulder-shape { border-radius: 47% 53% 50% 50% / 58% 44% 56% 42%; }
+.boulder:nth-child(4n+2) .boulder-shape { border-radius: 56% 44% 46% 54% / 52% 60% 40% 48%; }
+.boulder:nth-child(4n+3) .boulder-shape { border-radius: 42% 58% 57% 43% / 46% 52% 48% 54%; }
+.boulder:nth-child(4n)   .boulder-shape { border-radius: 52% 48% 43% 57% / 60% 42% 58% 40%; }
+
+.boulder-ore {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 38% 40%, var(--ore) 0 6%, transparent 7%),
+        radial-gradient(circle at 58% 33%, var(--ore) 0 4%, transparent 5%),
+        radial-gradient(circle at 50% 56%, var(--ore) 0 8%, transparent 9%),
+        radial-gradient(circle at 66% 62%, var(--ore) 0 5%, transparent 6%),
+        radial-gradient(circle at 33% 64%, var(--ore) 0 4%, transparent 5%);
+    opacity: 0.9;
+    filter: drop-shadow(0 0 4px var(--ore));
+    mix-blend-mode: screen;
+    pointer-events: none;
+    transition: opacity 0.3s ease, filter 0.3s ease;
 }
 
-.resource-node .resource-quantity {
+.boulder-cracks {
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(115deg, transparent 46%, rgba(0, 0, 0, 0.35) 47%, transparent 48%),
+        linear-gradient(75deg, transparent 60%, rgba(0, 0, 0, 0.25) 61%, transparent 62%),
+        linear-gradient(150deg, transparent 30%, rgba(0, 0, 0, 0.20) 31%, transparent 32%);
+    opacity: 0.8;
+    pointer-events: none;
+}
+
+.boulder-fill {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: calc(var(--progress, 0) * 1%);
+    background: linear-gradient(to top, rgba(233, 69, 96, 0.80), rgba(255, 143, 163, 0.30));
+    box-shadow: 0 0 14px rgba(233, 69, 96, 0.6);
+    pointer-events: none;
+    transition: height 0.08s linear;
+}
+
+.boulder:hover .boulder-shape,
+.boulder.mining .boulder-shape {
+    transform: translateY(-3px) rotate(var(--rot, 0deg)) scale(calc(var(--scale, 1) * 1.06));
+    box-shadow:
+        inset -7px -9px 14px rgba(0, 0, 0, 0.45),
+        inset 7px 9px 14px rgba(255, 255, 255, 0.18),
+        0 0 20px rgba(233, 69, 96, 0.55),
+        0 7px 12px rgba(0, 0, 0, 0.45);
+}
+
+.boulder.mining .boulder-ore {
+    filter: drop-shadow(0 0 9px var(--ore)) brightness(1.35);
+}
+
+.boulder-tooltip {
+    position: absolute;
+    bottom: calc(100% - 0.15rem);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.2rem 0.5rem;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    background: rgba(15, 17, 26, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    color: var(--text-primary);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    z-index: 5;
+}
+
+.boulder:hover .boulder-tooltip,
+.boulder.mining .boulder-tooltip {
+    opacity: 1;
+}
+
+.boulder.cleared {
+    transform: scale(0.35) rotate(14deg);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.boulder.cleared .boulder-shape {
+    filter: brightness(1.8);
+}
+
+/* Active dungeon mining header */
+.dungeon-hint {
     color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin: 0.25rem 0 0.75rem;
+}
+
+.dungeon-status {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
     margin-bottom: 1rem;
 }
 
-.resource-node .progress-container {
-    width: 100%;
-    height: 8px;
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 4px;
-    overflow: hidden;
-    margin-top: auto;
+#boulders-remaining {
+    color: var(--accent-primary);
+    font-weight: 600;
 }
 
-.resource-node .progress-bar {
-    height: 100%;
-    background: var(--accent-primary);
-    width: 0%;
-    transition: width 0.1s linear;
-}
-
-.resource-node .mining-status {
-    color: var(--text-secondary);
-    font-size: 0.9rem;
+#mining-readout {
+    min-height: 1.2em;
 }
 
 /* Resources Tab */
@@ -620,7 +743,30 @@ body {
     }
     
     .resource-nodes-container {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .resource-nodes-container {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    #dungeon-active-header {
         grid-template-columns: 1fr;
+        grid-template-areas:
+            "title"
+            "hint"
+            "status"
+            "actions";
+        row-gap: 0.4rem;
+    }
+
+    #dungeon-actions {
+        justify-content: flex-start;
     }
 }
 
