@@ -12,6 +12,10 @@ A fast, neon-soaked browser arcade game. Enemies made of glowing geometric shape
 surge in from the right. You aim a bow mounted on a wall at the left edge of the
 screen and try to hold the line before the horde tears the wall down.
 
+The main menu is a full-screen hub: click the neon **Battlefield** gate to start a
+run, or open the **Upgrades** forge with the hammer-and-anvil button to spend
+cores on permanent upgrades.
+
 ## How to Play
 
 - **Move the mouse** to aim your bow. Arrows fire automatically at the cursor.
@@ -20,6 +24,8 @@ screen and try to hold the line before the horde tears the wall down.
 - When the wall's health hits zero, the run ends.
 - Clear a wave and the game **stops**: choose one of three upgrades, then
   **continue to the next wave** or **return to the main menu**.
+- Every cleared wave awards **cores**. Spend them in the main-menu **Upgrades**
+  shop on permanent bonuses that apply to every future run.
 - Press **Esc** or **P**, or click the pause button, to pause at any time.
 
 Scores are awarded per kill, with tougher enemies worth more. Survive as many
@@ -27,6 +33,10 @@ waves as you can.
 
 ## Features
 
+- **Full-screen hub menu** with a neon battlefield gate, animated torches, and a
+  four-slot bottom bar (Upgrades plus three coming-soon slots)
+- **Permanent upgrade shop** funded by cores earned in battle, with six
+  upgrade tracks and progress saved to `localStorage`
 - **Mouse-aimed archery** with a glowing aim guide and reticle
 - **Auto-firing arrows** so the skill is all in the aiming
 - **Geometric neon enemies** — pink triangles, yellow diamonds, purple hexagons,
@@ -91,6 +101,8 @@ Most of the feel lives at the top of `js/main.js`:
 - `BASE_ARROW_SPEED` / `BASE_DAMAGE` — arrow feel.
 - `ENEMY_TYPES` — shape, color, health, speed, damage, and score for each enemy.
 - `UPGRADE_POOL` — add or rebalance the between-wave upgrades.
+- `META_UPGRADES` — permanent shop upgrades, their max levels, and costs.
+- `grantWaveCores()` — how many cores a cleared wave pays out.
 
 ## Browser Support
 

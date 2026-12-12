@@ -16,9 +16,14 @@ const els = {
     killsText: document.getElementById('kills-text'),
     hint: document.getElementById('hint'),
     menu: document.getElementById('menu-overlay'),
+    menuCores: document.getElementById('menu-cores'),
+    shop: document.getElementById('shop-overlay'),
+    shopCores: document.getElementById('shop-cores'),
+    shopGrid: document.getElementById('shop-grid'),
     upgrade: document.getElementById('upgrade-overlay'),
     upgradeTitle: document.getElementById('upgrade-title'),
     upgradeHint: document.getElementById('upgrade-hint'),
+    upgradeCores: document.getElementById('upgrade-cores'),
     upgradeCards: document.getElementById('upgrade-cards'),
     pause: document.getElementById('pause-overlay'),
     gameover: document.getElementById('gameover-overlay'),
@@ -26,7 +31,9 @@ const els = {
     finalScore: document.getElementById('final-score'),
     finalKills: document.getElementById('final-kills'),
     versionTag: document.getElementById('version-tag'),
-    btnStart: document.getElementById('btn-start'),
+    btnBattlefield: document.getElementById('btn-battlefield'),
+    btnUpgrades: document.getElementById('btn-upgrades'),
+    btnShopBack: document.getElementById('btn-shop-back'),
     btnRestart: document.getElementById('btn-restart'),
     btnPause: document.getElementById('btn-pause'),
     btnResume: document.getElementById('btn-resume'),
@@ -61,7 +68,7 @@ let wallW = 72;
 const origin = { x: 84, y: 0 };
 
 // ---------- Game state ----------
-const STATE = { MENU: 'menu', PLAYING: 'playing', UPGRADE: 'upgrade', PAUSED: 'paused', GAMEOVER: 'gameover' };
+const STATE = { MENU: 'menu', PLAYING: 'playing', UPGRADE: 'upgrade', PAUSED: 'paused', GAMEOVER: 'gameover', SHOP: 'shop' };
 let state = STATE.MENU;
 
 let wall = { max: START_WALL_HP, health: START_WALL_HP };
@@ -122,6 +129,153 @@ function pointSegmentDistance(px, py, x1, y1, x2, y2) {
     const cx = x1 + t * dx;
     const cy = y1 + t * dy;
     return Math.hypot(px - cx, py - cy);
+}
+
+// ---------- Permanent (meta) progression ----------
+const META_KEY = 'neonWall.meta.v1';
+
+const META_UPGRADES = [
+    { id: 'damage', icon: '▲', name: 'Sharpened Heads', max: 5, baseCost: 20, stepCost: 10,
+      blurb: '+8% arrow damage per level' },
+    { id: 'firerate', icon: '⚡', name: 'Quick Draw', max: 5, baseCost: 25, stepCost: 12,
+      blurb: '-4% time between volleys per level' },
+    { id: 'wall', icon: '▮', name: 'Stonework', max: 5, baseCost: 20, stepCost: 10,
+      blurb: '+8% wall integrity per level' },
+    { id: 'multishot', icon: '⋔', name: 'Twin Shot', max: 2, baseCost: 70, stepCost: 70,
+      blurb: '+1 starting arrow per volley per level' },
+    { id: 'pierce', icon: '➤', name: 'Bodkin Points', max: 2, baseCost: 55, stepCost: 55,
+      blurb: '+1 starting pierce per level' },
+    { id: 'scavenger', icon: '◈', name: 'Scavenger', max: 4, baseCost: 30, stepCost: 15,
+      blurb: '+10% cores earned per level' }
+];
+
+function defaultMeta() {
+    const upgrades = {};
+    for (const u of META_UPGRADES) upgrades[u.id] = 0;
+    return { cores: 0, upgrades };
+}
+
+function loadMeta() {
+    const fresh = defaultMeta();
+    try {
+        const raw = localStorage.getItem(META_KEY);
+        if (!raw) return fresh;
+        const data = JSON.parse(raw);
+        if (data && Number.isFinite(data.cores)) {
+            fresh.cores = Math.max(0, Math.floor(data.cores));
+        }
+        for (const u of META_UPGRADES) {
+            const level = data && data.upgrades ? data.upgrades[u.id] : 0;
+            if (Number.isFinite(level)) {
+                fresh.upgrades[u.id] = clamp(Math.floor(level), 0, u.max);
+            }
+        }
+    } catch (e) {
+        // Storage unavailable or corrupted: fall back to a fresh profile.
+    }
+    return fresh;
+}
+
+function saveMeta() {
+    try {
+        localStorage.setItem(META_KEY, JSON.stringify(meta));
+    } catch (e) {
+        // Storage unavailable (private mode, etc.). Progress stays in memory.
+    }
+}
+
+const meta = loadMeta();
+
+function metaLevel(id) {
+    return meta.upgrades[id] || 0;
+}
+
+function metaCost(upgrade) {
+    return upgrade.baseCost + upgrade.stepCost * metaLevel(upgrade.id);
+}
+
+function refreshCores() {
+    if (els.menuCores) els.menuCores.textContent = meta.cores;
+    if (els.shopCores) els.shopCores.textContent = meta.cores;
+}
+
+function grantWaveCores() {
+    const bounty = 1 + 0.1 * metaLevel('scavenger');
+    const earned = Math.round((4 + wave) * bounty);
+    meta.cores += earned;
+    saveMeta();
+    refreshCores();
+    return earned;
+}
+
+function applyBaseStats() {
+    player.damage = BASE_DAMAGE * (1 + 0.08 * metaLevel('damage'));
+    player.fireInterval = BASE_FIRE_INTERVAL * Math.pow(0.96, metaLevel('firerate'));
+    player.arrowSpeed = BASE_ARROW_SPEED;
+    player.pierce = metaLevel('pierce');
+    player.multishot = 1 + metaLevel('multishot');
+    player.spread = 0.07;
+    player.regen = 0;
+    player.cooldown = 0.3;
+
+    wall.max = Math.round(START_WALL_HP * (1 + 0.08 * metaLevel('wall')));
+    wall.health = wall.max;
+}
+
+function renderShop() {
+    refreshCores();
+    els.shopGrid.innerHTML = '';
+
+    for (const upgrade of META_UPGRADES) {
+        const level = metaLevel(upgrade.id);
+        const maxed = level >= upgrade.max;
+        const cost = metaCost(upgrade);
+        const affordable = meta.cores >= cost;
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'shop-card';
+        card.dataset.id = upgrade.id;
+        if (maxed) card.classList.add('maxed');
+        else if (!affordable) card.classList.add('is-poor');
+
+        const pips = Array.from({ length: upgrade.max }, (_, i) =>
+            `<span class="pip${i < level ? ' on' : ''}"></span>`).join('');
+
+        card.innerHTML = `
+            <span class="shop-icon">${upgrade.icon}</span>
+            <span class="shop-name">${upgrade.name}</span>
+            <span class="shop-desc">${upgrade.blurb}</span>
+            <span class="shop-meta">
+                <span class="shop-pips" aria-label="Level ${level} of ${upgrade.max}">${pips}</span>
+                <span class="shop-cost">${maxed ? 'MAX' : `◈ ${cost}`}</span>
+            </span>
+        `;
+        card.setAttribute('aria-label', maxed
+            ? `${upgrade.name}, maxed`
+            : `Buy ${upgrade.name} for ${cost} cores`);
+        card.disabled = maxed || !affordable;
+        if (!maxed) {
+            card.addEventListener('click', () => buyMetaUpgrade(upgrade));
+        }
+        els.shopGrid.appendChild(card);
+    }
+}
+
+function buyMetaUpgrade(upgrade) {
+    const level = metaLevel(upgrade.id);
+    if (level >= upgrade.max) return;
+
+    const cost = metaCost(upgrade);
+    if (meta.cores < cost) return;
+
+    meta.cores -= cost;
+    meta.upgrades[upgrade.id] = level + 1;
+    saveMeta();
+
+    renderShop();
+    const card = els.shopGrid.querySelector(`[data-id="${upgrade.id}"]`);
+    if (card) card.classList.add('bought');
 }
 
 // ---------- Setup / resize ----------
@@ -335,17 +489,9 @@ function beginGame() {
     bannerTimer = 0;
     hudClock = 0;
 
-    wall.max = START_WALL_HP;
-    wall.health = START_WALL_HP;
+    applyBaseStats();
 
-    player.damage = BASE_DAMAGE;
-    player.fireInterval = BASE_FIRE_INTERVAL;
-    player.arrowSpeed = BASE_ARROW_SPEED;
-    player.pierce = 0;
-    player.multishot = 1;
-    player.regen = 0;
-    player.cooldown = 0.3;
-
+    document.body.classList.remove('in-menu');
     hideOverlays();
     els.hint.style.display = 'block';
     state = STATE.PLAYING;
@@ -444,9 +590,11 @@ function openUpgrade() {
     state = STATE.UPGRADE;
     upgradeChosen = false;
     const choices = pickUpgrades(3);
+    const coresEarned = grantWaveCores();
 
     els.upgradeTitle.textContent = `WAVE ${wave} CLEARED`;
     els.upgradeHint.textContent = 'Choose an upgrade, then head to the next wave — or return to the main menu.';
+    els.upgradeCores.textContent = `+${coresEarned} ◈ cores earned`;
     els.upgradeCards.innerHTML = '';
 
     for (const upgrade of choices) {
@@ -514,12 +662,28 @@ function returnToMenu() {
     shake = 0;
     flash = 0;
 
-    wall.max = START_WALL_HP;
-    wall.health = START_WALL_HP;
-    player.regen = 0;
+    applyBaseStats();
 
     updateHUD();
+    refreshCores();
+    document.body.classList.add('in-menu');
     showOverlay(els.menu);
+}
+
+function openShop() {
+    if (state !== STATE.MENU) return;
+    state = STATE.SHOP;
+    els.menu.classList.add('hidden');
+    showOverlay(els.shop);
+    renderShop();
+}
+
+function closeShop() {
+    if (state !== STATE.SHOP) return;
+    state = STATE.MENU;
+    els.shop.classList.add('hidden');
+    showOverlay(els.menu);
+    refreshCores();
 }
 
 // ---------- HUD / overlays ----------
@@ -556,6 +720,7 @@ function showOverlay(el) {
 
 function hideOverlays() {
     els.menu.classList.add('hidden');
+    els.shop.classList.add('hidden');
     els.upgrade.classList.add('hidden');
     els.pause.classList.add('hidden');
     els.gameover.classList.add('hidden');
@@ -1033,7 +1198,9 @@ document.addEventListener('visibilitychange', () => {
     lastTime = performance.now();
 });
 
-els.btnStart.addEventListener('click', beginGame);
+els.btnBattlefield.addEventListener('click', beginGame);
+els.btnUpgrades.addEventListener('click', openShop);
+els.btnShopBack.addEventListener('click', closeShop);
 els.btnRestart.addEventListener('click', beginGame);
 els.btnPause.addEventListener('click', pauseGame);
 els.btnResume.addEventListener('click', resumeGame);
@@ -1050,13 +1217,16 @@ window.addEventListener('keydown', (e) => {
         } else if (state === STATE.PAUSED) {
             e.preventDefault();
             resumeGame();
+        } else if (state === STATE.SHOP) {
+            e.preventDefault();
+            closeShop();
         }
     }
 });
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.1.0';
+    const version = 'v2.2.0';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
@@ -1080,7 +1250,15 @@ if (new URLSearchParams(location.search).has('debug')) {
         snapshot() {
             return {
                 state, wave, score, kills,
+                cores: meta.cores,
+                meta: JSON.parse(JSON.stringify(meta.upgrades)),
                 wall: { health: Math.round(wall.health), max: wall.max },
+                player: {
+                    damage: Math.round(player.damage),
+                    fireInterval: Number(player.fireInterval.toFixed(3)),
+                    multishot: player.multishot,
+                    pierce: player.pierce
+                },
                 enemies: enemies.length,
                 arrows: arrows.length,
                 spawnRemaining: Math.max(0, spawnQueue.length - spawnIndex)
@@ -1101,14 +1279,21 @@ if (new URLSearchParams(location.search).has('debug')) {
         pause() { pauseGame(); },
         resume() { resumeGame(); },
         continueWave() { continueFromWave(); },
-        menu() { returnToMenu(); }
+        menu() { returnToMenu(); },
+        openShop() { openShop(); },
+        closeShop() { closeShop(); },
+        addCores(n) { meta.cores += Math.max(0, Math.floor(n)); saveMeta(); refreshCores(); if (state === STATE.SHOP) renderShop(); },
+        resetMeta() { const d = defaultMeta(); meta.cores = d.cores; Object.assign(meta.upgrades, d.upgrades); saveMeta(); refreshCores(); if (state === STATE.SHOP) renderShop(); }
     };
 }
 
 // ---------- Boot ----------
 function init() {
     resize();
+    applyBaseStats();
     updateHUD();
+    refreshCores();
+    document.body.classList.add('in-menu');
     updateVersionTag();
     requestAnimationFrame((t) => {
         lastTime = t;
