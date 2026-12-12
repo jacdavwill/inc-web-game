@@ -1,4 +1,4 @@
-# Rise of the Hero - Incremental RPG Game
+# Neon Wall — Arrow Defense
 
 <div align="center">
   <a href="https://jacdavwill.github.io/inc-web-game/" target="_blank">
@@ -8,131 +8,93 @@
 
 **🎮 Play the game live here:** [https://jacdavwill.github.io/inc-web-game/](https://jacdavwill.github.io/inc-web-game/)
 
-Or just view the source and play locally.
+A fast, neon-soaked browser arcade game. Enemies made of glowing geometric shapes
+surge in from the right. You aim a bow mounted on a wall at the left edge of the
+screen and try to hold the line before the horde tears the wall down.
 
-An incremental RPG browser game that can be hosted on GitHub Pages. The game allows you to upgrade technology through your history, from basic calculators to quantum processors.
+## How to Play
+
+- **Move the mouse** to aim your bow. Arrows fire automatically at the cursor.
+- **Kill enemies** before they reach the wall.
+- Enemies that reach the wall **attack it** and chip away its integrity.
+- When the wall's health hits zero, the run ends.
+- Clear a wave and **choose one of three upgrades** to get stronger.
+
+Scores are awarded per kill, with tougher enemies worth more. Survive as many
+waves as you can.
 
 ## Features
 
-- **Progressive Upgrades**: Start with a calculator and upgrade to supercomputers
-- **Statistics Tracking**: Track your level, XP, credits earned, and epic moments
-- **Save System**: Automatically saves your game progress every 30 seconds
-- **Epic Moments**: Generate unique in-game stories as you progress
-- **Mobile Responsive**: Works great on mobile devices
+- **Mouse-aimed archery** with a glowing aim guide and reticle
+- **Auto-firing arrows** so the skill is all in the aiming
+- **Geometric neon enemies** — pink triangles, yellow diamonds, purple hexagons,
+  and orange boss pentagons — each with their own speed, health, and damage
+- **Destructible wall** with a live integrity bar and damage feedback
+- **Wave progression** with escalating enemy counts and a boss every fifth wave
+- **Roguelite upgrades** after each wave: damage, fire rate, multishot, piercing,
+  arrow speed, wall reinforcement, repairs, and regeneration
+- **Canvas particle effects, screen shake, and neon glow**
+- **Fully responsive** and playable on touch devices
+- **No build step** — plain HTML, CSS, and JavaScript, deployed via GitHub Pages
+
+## Run Locally
+
+```bash
+# From the project root
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+Or with npm:
+
+```bash
+npm start
+```
 
 ## How to Deploy to GitHub Pages
 
-### Prerequisites
-- A GitHub account (free)
-- Basic knowledge of command-line operations
+The workflow at `.github/workflows/deploy.yml` publishes the repository root on
+every push to `main`.
 
-### Deployment Steps
+1. Go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+2. Push to `main`.
+3. Wait for the deploy action to finish, then visit
+   `https://<your-username>.github.io/<repo-name>/`.
 
-1. **Create a repository on GitHub**
-   ```bash
-   # Clone or create your repo
-   git clone https://github.com/YOUR_USERNAME/inc-web-game.git
-   cd inc-web-game
-   ```
-
-2. **Commit the files**
-   ```bash
-   git add .
-   git commit -m "Initial commit: Incremental RPG game"
-   ```
-
-3. **Enable GitHub Pages**
-   
-   Go to your repository on GitHub and set **Settings → Pages** → Source to **GitHub Actions**.
-
-4. **Configure the site**
-   
-   The workflow at `.github/workflows/deploy.yml` is automatically triggered on push to the `main` branch.
-
-5. **Deploy**
-   
-   GitHub Actions will automatically build and deploy the site. Wait ~2 minutes, then visit:
-   `https://<your-username>.github.io/<repo-name>/`
-
-### Alternative Deployment Methods
-
-#### Vercel (Recommended for Performance)
-```bash
-npm install -g vercel
-vercel --prod
-```
-
-#### Netlify
-```bash
-npm install -G netlify-cli
-netlify dev
-# Then deploy from the build output
-```
-
-## Game Mechanics
-
-### Upgrade Cost Formula
-```javascript
-currentCost = baseCost * Math.pow(multiplier, count - 1)
-```
-
-### Progression System
-- Each upgrade increases your multiplier (efficiency gain)
-- Purchased upgrades are saved to local storage
-- Your game auto-saves every 30 seconds
-- Epic moments are generated based on milestones achieved
-
-### Currency & Stats
-- Earn credits from purchases
-- Level up by gaining XP
-- Track the number of epic moments you've experienced
-- See how high you've climbed in the ranks
-
-## Files Structure
+## Project Structure
 
 ```
 inc-web-game/
-├── index.html          # Main HTML structure
+├── index.html          # Canvas, HUD, and overlay markup
 ├── css/
-│   └── styles.css      # Game styling
+│   └── styles.css      # Neon theme, HUD, overlays, upgrade cards
 ├── js/
-│   └── main.js         # Game logic and state management
+│   └── main.js         # Game loop, aiming, enemies, waves, upgrades
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml  # GitHub Actions config
-├── package.json         # npm package info
-└── README.md           # This file
+│       └── deploy.yml  # GitHub Pages deployment
+├── package.json
+└── README.md
 ```
 
-## Customization
+## Tuning the Game
 
-### Modify Upgrades in `js/main.js`
+Most of the feel lives at the top of `js/main.js`:
 
-```javascript
-const defaultUpgrades = [
-    {
-        id: 'upgrade-X',
-        name: 'Your Upgrade Name',
-        multiplier: 1.5,      // Multiplier factor for this upgrade
-        description: 'Description of what this upgrade does',
-        baseCost: 100,        // Base cost for first purchase
-        purchased: false,
-        boughtAt: null
-    }
-];
-```
-
-### Style Customization
-
-Edit `css/styles.css` to change colors and styling. The CSS variables at the top let you easily theme the entire game.
+- `START_WALL_HP` — how much punishment the wall can take.
+- `BASE_FIRE_INTERVAL` — seconds between volleys (lower is faster).
+- `BASE_ARROW_SPEED` / `BASE_DAMAGE` — arrow feel.
+- `ENEMY_TYPES` — shape, color, health, speed, damage, and score for each enemy.
+- `UPGRADE_POOL` — add or rebalance the between-wave upgrades.
 
 ## Browser Support
 
-- ✅ Chrome/Edge (latest)
+- ✅ Chrome / Edge (latest)
 - ✅ Firefox (latest)
 - ✅ Safari (latest)
-- ✅ Mobile browsers
+- ✅ Mobile browsers (touch to aim)
 
 ## License
 
-This is a demo project for demonstrating incremental RPG on GitHub. Feel free to fork or use as inspiration for your own projects!
+A demo project for building a canvas arcade game with GitHub Pages. Feel free to
+fork it or use it as inspiration.

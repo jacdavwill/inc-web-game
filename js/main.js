@@ -1,916 +1,1034 @@
-// Game State Management
-let gameState = {
-    credits: 100,
-    upgrades: [],
-    stats: {
-        level: 1,
-        xp: 0,
-        totalClicks: 0,
-        totalUpgrades: 0,
-        highestLevel: 1,
-        highestCredits: 100
-    },
-    epics: [],
-    dungeon: {
-        unlockedLevel: 1,
-        currentLevel: null,
-        nodes: [],
-        completed: false,
-        lastCompletedLevel: null,
-        completedLevels: []
-    },
-    resources: {}
+// ==========================================================================
+// NEON WALL — Arrow Defense
+// A canvas arcade game: aim glowing arrows from a wall on the left and
+// stop geometric neon enemies before they tear the wall down.
+// ==========================================================================
+
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+
+const els = {
+    wallFill: document.getElementById('wall-fill'),
+    wallText: document.getElementById('wall-text'),
+    waveText: document.getElementById('wave-text'),
+    enemiesText: document.getElementById('enemies-text'),
+    scoreText: document.getElementById('score-text'),
+    killsText: document.getElementById('kills-text'),
+    hint: document.getElementById('hint'),
+    menu: document.getElementById('menu-overlay'),
+    upgrade: document.getElementById('upgrade-overlay'),
+    upgradeTitle: document.getElementById('upgrade-title'),
+    upgradeCards: document.getElementById('upgrade-cards'),
+    gameover: document.getElementById('gameover-overlay'),
+    finalWave: document.getElementById('final-wave'),
+    finalScore: document.getElementById('final-score'),
+    finalKills: document.getElementById('final-kills'),
+    versionTag: document.getElementById('version-tag'),
+    btnStart: document.getElementById('btn-start'),
+    btnRestart: document.getElementById('btn-restart')
 };
 
-// Resource Definitions - 10 magical metals and mana
-const RESOURCES = [
-    { id: 'ironwood', name: 'Ironwood', type: 'Metal', rarity: 'Common', description: 'A sturdy magical metal infused with earth elemental energy. Great for basic enchanted gear.', miningTime: 1000, value: 10 },
-    { id: 'arcane_mana', name: 'Arcane Mana', type: 'Mana', rarity: 'Common', description: 'Raw magical energy, pure and untapped. The foundation of all arcane practice.', miningTime: 1000, value: 10 },
-    { id: 'mithral', name: 'Mithral', type: 'Metal', rarity: 'Uncommon', description: 'A lightweight, ultra-strong magical alloy. Highly prized for armor crafting.', miningTime: 2000, value: 25 },
-    { id: 'adamantite', name: 'Adamantite', type: 'Metal', rarity: 'Uncommon', description: 'An incredibly dense magical metal, nearly unbreakable. For advanced equipment.', miningTime: 2000, value: 25 },
-    { id: 'starsteel', name: 'Starsteel', type: 'Metal', rarity: 'Rare', description: 'Forged from fallen stars, this metal radiates arcane power. Fearsome for war.', miningTime: 3000, value: 40 },
-    { id: 'mooniron', name: 'Mooniron', type: 'Metal', rarity: 'Rare', description: 'Moon-touched metal with lunar properties, enhancing spellcasters and warriors.', miningTime: 3000, value: 40 },
-    { id: 'dragonbone', name: 'Dragonbone', type: 'Metal', rarity: 'Rare', description: 'Dragon remains, magically hardened. Fearsome and powerful beyond compare.', miningTime: 3000, value: 40 },
-    { id: 'astralite', name: 'Astralite', type: 'Metal', rarity: 'Very Rare', description: 'Astral projection material, barely found in the deepest voids of reality.', miningTime: 5000, value: 60 },
-    { id: 'voidiron', name: 'Voidiron', type: 'Metal', rarity: 'Very Rare', description: 'Iron from the void between worlds. Unstable but immensely powerful.', miningTime: 5000, value: 60 },
-    { id: 'chronosilver', name: 'Chronosilver', type: 'Metal', rarity: 'Very Rare', description: 'Silver from the time stream. Manipulates temporal energy in wondrous ways.', miningTime: 5000, value: 60 }
-];
+// ---------- Tunable constants ----------
+const START_WALL_HP = 1000;
+const BASE_FIRE_INTERVAL = 0.22;   // seconds between volleys
+const BASE_ARROW_SPEED = 1150;     // px / second
+const BASE_DAMAGE = 20;
+const ARROW_LIFETIME = 2.6;
+const MAX_MULTISHOT = 5;
+// Enemies stop this far in front of the wall face to attack it. The gap keeps
+// them in front of the archer so they remain hittable.
+const ATTACK_GAP = 26;
 
-// Dungeon Levels Configuration
-const DUNGEON_LEVELS = [
-    { level: 1, name: 'The Cursed Caverns', description: 'A damp network of caves filled with common magical ores.', availableResources: ['ironwood', 'arcane_mana'] },
-    { level: 2, name: 'The Iron Warrens', description: 'An abandoned iron mine rich with uncommon magical metals.', availableResources: ['ironwood', 'arcane_mana', 'mithral', 'adamantite'] },
-    { level: 3, name: 'The Star Depths', description: 'Deep beneath the earth where star-forged metals lie.', availableResources: ['ironwood', 'arcane_mana', 'mithral', 'adamantite', 'starsteel', 'mooniron', 'dragonbone'] },
-    { level: 4, name: 'The Void Lair', description: 'The deepest dungeon where void and chronal materials await.', availableResources: ['ironwood', 'arcane_mana', 'mithral', 'adamantite', 'starsteel', 'mooniron', 'dragonbone', 'astralite', 'voidiron', 'chronosilver'] }
-];
-
-// Initial Upgrades - Incremental RPG progression
-const defaultUpgrades = [
-    { id: 'upgrade-1', name: 'Basic Calculator', multiplier: 1.0, description: 'Start your journey with a simple calculator.', baseCost: 15, purchased: false, boughtAt: null, count: 1 },
-    { id: 'upgrade-2', name: 'Advanced Computer', multiplier: 1.4, description: 'Upgrade your computing power!', baseCost: 100, purchased: false, boughtAt: null, count: 1 },
-    { id: 'upgrade-3', name: 'Supercomputer', multiplier: 2.0, description: 'The most powerful computer in your sector.', baseCost: 500, purchased: false, boughtAt: null, count: 1 },
-    { id: 'upgrade-4', name: 'Quantum Processor', multiplier: 2.8, description: 'Harness the power of quantum computing.', baseCost: 2000, purchased: false, boughtAt: null, count: 1 }
-];
-
-// Game Configuration
-const CONFIG = {
-    SAVE_KEY: 'rise_of_the_hero_save',
-    AUTO_SAVE_INTERVAL: 30000, // 30 seconds
-    MINE_TICK_MS: 50
+const ENEMY_TYPES = {
+    grunt:  { shape: 3, color: '#ff2d95', hp: 42,  speed: 100, radius: 16, damage: 8,  attackInterval: 1.0, points: 10,  spread: 0.08 },
+    runner: { shape: 4, color: '#ffe14d', hp: 24,  speed: 185, radius: 12, damage: 5,  attackInterval: 0.8, points: 15,  spread: 0.18 },
+    tank:   { shape: 6, color: '#a06bff', hp: 135, speed: 58,  radius: 24, damage: 18, attackInterval: 1.3, points: 35,  spread: 0.22 },
+    boss:   { shape: 5, color: '#ff8b3d', hp: 760, speed: 36,  radius: 42, damage: 55, attackInterval: 1.7, points: 220, spread: 0.10 }
 };
 
-// DOM Elements
-const upgradesList = document.getElementById('upgrades-list');
-const statsDisplay = document.getElementById('stats-display');
-const epicsList = document.getElementById('epic-moments-list');
-const currentTimestamp = document.getElementById('current-time');
-const currencyDisplay = document.getElementById('currency-display');
-const totalUpgradesDisplay = document.getElementById('total-upgrades');
-const dungeonLevelsList = document.getElementById('dungeon-levels-list');
-const dungeonActive = document.getElementById('dungeon-active');
-const resourceNodesContainer = document.getElementById('resource-nodes-container');
-const wikiResourcesList = document.getElementById('wiki-resources-list');
-const ownedResourcesDisplay = document.getElementById('owned-resources');
-const resourcesList = document.getElementById('resources-list');
+// ---------- Runtime dimensions ----------
+let W = 0;
+let H = 0;
+let DPR = 1;
+let wallW = 72;
+const origin = { x: 84, y: 0 };
 
-// Initialize Game
-document.addEventListener('DOMContentLoaded', () => {
-    loadGame();
-    switchTab('dungeon');
-    renderDungeonLevels();
-    if (gameState.dungeon.currentLevel) {
-        renderDungeon();
-        renderResourceNodes();
+// ---------- Game state ----------
+const STATE = { MENU: 'menu', PLAYING: 'playing', UPGRADE: 'upgrade', GAMEOVER: 'gameover' };
+let state = STATE.MENU;
+
+let wall = { max: START_WALL_HP, health: START_WALL_HP };
+let wave = 0;
+let score = 0;
+let kills = 0;
+
+let enemies = [];
+let arrows = [];
+let particles = [];
+
+let spawnQueue = [];
+let spawnIndex = 0;
+let waveTimer = 0;
+let waveClearTimer = 0;
+
+let shake = 0;
+let flash = 0;
+let bannerTimer = 0;
+let bannerText = '';
+let hudClock = 0;
+
+const player = {
+    damage: BASE_DAMAGE,
+    fireInterval: BASE_FIRE_INTERVAL,
+    arrowSpeed: BASE_ARROW_SPEED,
+    pierce: 0,
+    multishot: 1,
+    spread: 0.07,
+    regen: 0,
+    cooldown: 0.3
+};
+
+const mouse = { x: 0, y: 0, active: false };
+let aimAngle = 0;
+
+// ---------- Small helpers ----------
+const rand = (min, max) => min + Math.random() * (max - min);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function hexToRgba(hex, alpha) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+// Distance from a point to a line segment (used for arrow collisions).
+function pointSegmentDistance(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+        t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1);
     }
-    renderUpgrades();
-    renderStats();
-    renderEpics();
-    renderWiki();
-    renderResources();
-    updateCurrencyDisplay();
-    updateVersionTag();
-    
-    // Auto-save functionality
-    setInterval(() => {
-        if (gameState.credits > 0) {
-            saveGame();
+    const cx = x1 + t * dx;
+    const cy = y1 + t * dy;
+    return Math.hypot(px - cx, py - cy);
+}
+
+// ---------- Setup / resize ----------
+function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    wallW = clamp(W * 0.06, 48, 88);
+    origin.x = wallW + 14;
+    origin.y = H * 0.5;
+
+    if (!mouse.active) {
+        mouse.x = W * 0.72;
+        mouse.y = H * 0.5;
+    }
+}
+
+// ---------- Aim / firing ----------
+function updateAim() {
+    const dx = mouse.x - origin.x;
+    const dy = mouse.y - origin.y;
+    const maxAngle = Math.PI * 0.49; // never fire backwards into the wall
+    let angle = Math.atan2(dy, dx);
+
+    if (dx < 0) {
+        angle = dy >= 0 ? maxAngle : -maxAngle;
+    } else {
+        angle = clamp(angle, -maxAngle, maxAngle);
+    }
+    aimAngle = angle;
+}
+
+function fireVolley() {
+    const n = player.multishot;
+    const start = aimAngle - player.spread * (n - 1) / 2;
+
+    for (let i = 0; i < n; i++) {
+        const a = start + player.spread * i;
+        const sx = origin.x + Math.cos(a) * 20;
+        const sy = origin.y + Math.sin(a) * 20;
+        arrows.push({
+            x: sx,
+            y: sy,
+            px: sx,
+            py: sy,
+            vx: Math.cos(a) * player.arrowSpeed,
+            vy: Math.sin(a) * player.arrowSpeed,
+            damage: player.damage,
+            pierce: player.pierce,
+            hit: new Set(),
+            life: ARROW_LIFETIME,
+            dead: false
+        });
+    }
+
+    // Muzzle sparks
+    for (let i = 0; i < 3; i++) {
+        spawnParticle(
+            origin.x + Math.cos(aimAngle) * 16,
+            origin.y + Math.sin(aimAngle) * 16,
+            '#8ff8ff',
+            90,
+            2 + Math.random() * 2
+        );
+    }
+}
+
+// ---------- Enemies ----------
+function makeEnemy(typeKey, waveNum) {
+    const t = ENEMY_TYPES[typeKey];
+    const hpScale = 1 + 0.20 * (waveNum - 1);
+    const speedScale = Math.min(1.9, 1 + 0.035 * (waveNum - 1));
+    const dmgScale = 1 + 0.12 * (waveNum - 1);
+
+    return {
+        type: typeKey,
+        shape: t.shape,
+        color: t.color,
+        x: W + t.radius + rand(20, 140),
+        y: rand(96, Math.max(110, H - 60)),
+        radius: t.radius,
+        hp: t.hp * hpScale,
+        maxHp: t.hp * hpScale,
+        speed: t.speed * speedScale,
+        damage: t.damage * dmgScale,
+        attackInterval: t.attackInterval,
+        attackTimer: 0.45,
+        points: t.points,
+        rot: rand(0, Math.PI * 2),
+        spin: rand(-0.5, 0.5),
+        wobble: rand(0, Math.PI * 2),
+        hitFlash: 0,
+        attacking: false,
+        dead: false
+    };
+}
+
+function buildWave(n) {
+    const count = 4 + Math.round(n * 1.7);
+    const queue = [];
+    const interval = Math.max(0.32, 1.0 - n * 0.02);
+    let t = 0.35;
+
+    for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        let type = 'grunt';
+        if (n >= 3 && r < 0.16) {
+            type = 'tank';
+        } else if (n >= 2 && r < 0.45) {
+            type = 'runner';
         }
-    }, CONFIG.AUTO_SAVE_INTERVAL);
+        queue.push({ type, t });
+        t += interval;
+    }
+
+    if (n % 5 === 0) {
+        queue.push({ type: 'boss', t: t + 0.8 });
+    }
+
+    return queue;
+}
+
+function hitEnemy(enemy, damage) {
+    enemy.hp -= damage;
+    enemy.hitFlash = 0.12;
+
+    if (enemy.hp <= 0) {
+        enemy.dead = true;
+        kills += 1;
+        score += enemy.points;
+        spawnParticleBurst(enemy.x, enemy.y, enemy.color, enemy.type === 'boss' ? 40 : 16, 230);
+        shake = Math.min(12, shake + (enemy.type === 'boss' ? 8 : 1.4));
+        updateHUD();
+    }
+}
+
+// ---------- Wall damage ----------
+function damageWall(amount, hitX, hitY) {
+    wall.health = Math.max(0, wall.health - amount);
+    shake = Math.min(16, shake + 2.5 + amount * 0.05);
+    flash = Math.min(1, flash + 0.3);
+    spawnParticleBurst(hitX, hitY, '#ff3b5c', 5, 120);
+    updateHUD();
+
+    if (wall.health <= 0) {
+        gameOver();
+    }
+}
+
+// ---------- Particles ----------
+function spawnParticle(x, y, color, speed, size) {
+    const a = rand(0, Math.PI * 2);
+    const s = rand(speed * 0.3, speed);
+    particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: rand(0.35, 0.8),
+        maxLife: 0.8,
+        color,
+        size: size || 2
+    });
+}
+
+function spawnParticleBurst(x, y, color, count, speed) {
+    for (let i = 0; i < count; i++) {
+        spawnParticle(x, y, color, speed, rand(1.5, 3.5));
+    }
+}
+
+function updateParticles(dt) {
+    for (const p of particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+        p.life -= dt;
+    }
+    particles = particles.filter(p => p.life > 0);
+}
+
+// ---------- Wave flow ----------
+function startNextWave() {
+    wave += 1;
+    spawnQueue = buildWave(wave);
+    spawnIndex = 0;
+    waveTimer = 0;
+    waveClearTimer = 0;
+    showBanner(`WAVE ${wave}`);
+    updateHUD();
+}
+
+function beginGame() {
+    wave = 0;
+    score = 0;
+    kills = 0;
+    enemies = [];
+    arrows = [];
+    particles = [];
+    shake = 0;
+    flash = 0;
+    bannerTimer = 0;
+    hudClock = 0;
+
+    wall.max = START_WALL_HP;
+    wall.health = START_WALL_HP;
+
+    player.damage = BASE_DAMAGE;
+    player.fireInterval = BASE_FIRE_INTERVAL;
+    player.arrowSpeed = BASE_ARROW_SPEED;
+    player.pierce = 0;
+    player.multishot = 1;
+    player.regen = 0;
+    player.cooldown = 0.3;
+
+    hideOverlays();
+    els.hint.style.display = 'block';
+    state = STATE.PLAYING;
+    startNextWave();
+}
+
+function gameOver() {
+    if (state !== STATE.PLAYING) return;
+    state = STATE.GAMEOVER;
+    els.finalWave.textContent = wave;
+    els.finalScore.textContent = score;
+    els.finalKills.textContent = kills;
+    showOverlay(els.gameover);
+}
+
+// ---------- Upgrades ----------
+const UPGRADE_POOL = [
+    {
+        id: 'damage',
+        icon: '▲',
+        name: 'Sharpened Arrows',
+        desc: '+35% arrow damage',
+        apply() { player.damage *= 1.35; }
+    },
+    {
+        id: 'firerate',
+        icon: '⚡',
+        name: 'Rapid Fire',
+        desc: '-16% time between volleys',
+        apply() { player.fireInterval = Math.max(0.07, player.fireInterval * 0.84); }
+    },
+    {
+        id: 'pierce',
+        icon: '➤',
+        name: 'Piercing Shot',
+        desc: 'Arrows pass through +1 enemy',
+        apply() { player.pierce += 1; }
+    },
+    {
+        id: 'multishot',
+        icon: '⋔',
+        name: 'Multishot',
+        desc: '+1 arrow per volley',
+        available() { return player.multishot < MAX_MULTISHOT; },
+        apply() { player.multishot += 1; }
+    },
+    {
+        id: 'arrows',
+        icon: '»',
+        name: 'Fleet Arrows',
+        desc: '+18% arrow speed',
+        apply() { player.arrowSpeed *= 1.18; }
+    },
+    {
+        id: 'wall',
+        icon: '▮',
+        name: 'Reinforced Wall',
+        desc: '+20% max HP & repair 25%',
+        apply() {
+            const before = wall.max;
+            wall.max = Math.round(wall.max * 1.2);
+            wall.health = Math.min(wall.max, wall.health + (wall.max - before) + wall.max * 0.25);
+        }
+    },
+    {
+        id: 'repair',
+        icon: '✚',
+        name: 'Field Repair',
+        desc: 'Restore 40% wall HP',
+        available() { return wall.health < wall.max * 0.98; },
+        apply() { wall.health = Math.min(wall.max, wall.health + wall.max * 0.4); }
+    },
+    {
+        id: 'regen',
+        icon: '↻',
+        name: 'Auto-Repair',
+        desc: 'Regenerate 0.6% wall HP/sec',
+        apply() { player.regen += wall.max * 0.006; }
+    }
+];
+
+function pickUpgrades(count) {
+    const available = UPGRADE_POOL.filter(u => !u.available || u.available());
+    const pool = available.slice();
+    const chosen = [];
+    while (chosen.length < count && pool.length > 0) {
+        const i = Math.floor(Math.random() * pool.length);
+        chosen.push(pool.splice(i, 1)[0]);
+    }
+    return chosen;
+}
+
+function openUpgrade() {
+    state = STATE.UPGRADE;
+    const choices = pickUpgrades(3);
+
+    els.upgradeTitle.textContent = `WAVE ${wave} CLEARED`;
+    els.upgradeCards.innerHTML = '';
+
+    for (const upgrade of choices) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'card';
+        card.innerHTML = `
+            <span class="card-icon">${upgrade.icon}</span>
+            <span class="card-name">${upgrade.name}</span>
+            <span class="card-desc">${upgrade.desc}</span>
+        `;
+        card.addEventListener('click', () => {
+            upgrade.apply();
+            updateHUD();
+            hideOverlays();
+            state = STATE.PLAYING;
+            startNextWave();
+        });
+        els.upgradeCards.appendChild(card);
+    }
+
+    showOverlay(els.upgrade);
+}
+
+// ---------- HUD / overlays ----------
+function updateHUD() {
+    const frac = wall.max > 0 ? clamp(wall.health / wall.max, 0, 1) : 0;
+    const pct = frac * 100;
+
+    els.wallFill.style.width = pct + '%';
+    if (pct > 50) {
+        els.wallFill.style.background = 'linear-gradient(90deg, #00ffa3, #00f0ff)';
+        els.wallFill.style.boxShadow = '0 0 12px rgba(0, 240, 255, 0.8)';
+    } else if (pct > 25) {
+        els.wallFill.style.background = 'linear-gradient(90deg, #ffe14d, #ff8b3d)';
+        els.wallFill.style.boxShadow = '0 0 12px rgba(255, 160, 60, 0.8)';
+    } else {
+        els.wallFill.style.background = 'linear-gradient(90deg, #ff2d95, #ff3b5c)';
+        els.wallFill.style.boxShadow = '0 0 12px rgba(255, 59, 92, 0.9)';
+    }
+
+    els.wallText.textContent = `${Math.ceil(wall.health)} / ${wall.max}`;
+    els.waveText.textContent = wave;
+
+    const pending = Math.max(0, spawnQueue.length - spawnIndex);
+    const remaining = enemies.length + pending;
+    els.enemiesText.textContent = `${remaining} ${remaining === 1 ? 'enemy' : 'enemies'} left`;
+
+    els.scoreText.textContent = score;
+    els.killsText.textContent = kills;
+}
+
+function showOverlay(el) {
+    el.classList.remove('hidden');
+}
+
+function hideOverlays() {
+    els.menu.classList.add('hidden');
+    els.upgrade.classList.add('hidden');
+    els.gameover.classList.add('hidden');
+}
+
+function showBanner(text) {
+    bannerText = text;
+    bannerTimer = 1.6;
+}
+
+// ---------- Update ----------
+function update(dt) {
+    updateParticles(dt);
+    shake = Math.max(0, shake - dt * 55);
+    flash = Math.max(0, flash - dt * 2.6);
+    if (bannerTimer > 0) bannerTimer -= dt;
+
+    if (state !== STATE.PLAYING) {
+        updateAim();
+        return;
+    }
+
+    updateAim();
+
+    // Spawn queued enemies
+    waveTimer += dt;
+    while (spawnIndex < spawnQueue.length && spawnQueue[spawnIndex].t <= waveTimer) {
+        enemies.push(makeEnemy(spawnQueue[spawnIndex].type, wave));
+        spawnIndex += 1;
+    }
+
+    // Move / attack
+    for (const e of enemies) {
+        if (e.attacking) {
+            e.attackTimer -= dt;
+            if (e.attackTimer <= 0) {
+                e.attackTimer = e.attackInterval;
+                damageWall(e.damage, wallW + 6, e.y);
+            }
+        } else {
+            e.x -= e.speed * dt;
+            e.wobble += dt * 2.4;
+            e.y += Math.sin(e.wobble) * 8 * dt;
+            e.y = clamp(e.y, 92, Math.max(100, H - 52));
+
+            if (e.x - e.radius <= wallW + ATTACK_GAP) {
+                e.x = wallW + ATTACK_GAP + e.radius;
+                e.attacking = true;
+                e.attackTimer = 0.4;
+            }
+        }
+
+        e.rot += e.spin * dt;
+        if (e.hitFlash > 0) e.hitFlash -= dt;
+    }
+
+    // The wall may have fallen during the enemy pass; stop the frame here.
+    if (state !== STATE.PLAYING) {
+        updateHUD();
+        return;
+    }
+
+    // Arrows
+    for (const a of arrows) {
+        a.px = a.x;
+        a.py = a.y;
+        a.x += a.vx * dt;
+        a.y += a.vy * dt;
+        a.life -= dt;
+
+        if (a.x > W + 80 || a.y < -80 || a.y > H + 80 || a.life <= 0) {
+            a.dead = true;
+            continue;
+        }
+
+        for (const e of enemies) {
+            if (e.dead || a.hit.has(e)) continue;
+            const d = pointSegmentDistance(e.x, e.y, a.px, a.py, a.x, a.y);
+            if (d <= e.radius + 3) {
+                a.hit.add(e);
+                hitEnemy(e, a.damage);
+                spawnParticleBurst(a.x, a.y, e.color, 4, 130);
+                if (a.pierce > 0) {
+                    a.pierce -= 1;
+                } else {
+                    a.dead = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    arrows = arrows.filter(a => !a.dead);
+    enemies = enemies.filter(e => !e.dead);
+
+    // Auto-fire
+    player.cooldown -= dt;
+    if (player.cooldown <= 0 && enemies.length > 0) {
+        fireVolley();
+        player.cooldown = player.fireInterval;
+    }
+
+    // Wall regeneration
+    if (player.regen > 0 && wall.health > 0 && wall.health < wall.max) {
+        wall.health = Math.min(wall.max, wall.health + player.regen * dt);
+    }
+
+    // Wave complete
+    if (spawnIndex >= spawnQueue.length && enemies.length === 0) {
+        waveClearTimer += dt;
+        if (waveClearTimer > 0.9) {
+            openUpgrade();
+        }
+    } else {
+        waveClearTimer = 0;
+    }
+
+    hudClock += dt;
+    if (hudClock > 0.1) {
+        hudClock = 0;
+        updateHUD();
+    }
+}
+
+// ---------- Drawing helpers ----------
+function polygonPath(x, y, radius, sides, rotation) {
+    ctx.beginPath();
+    for (let i = 0; i < sides; i++) {
+        const a = (rotation || 0) + (i / sides) * Math.PI * 2 - Math.PI / 2;
+        const px = x + Math.cos(a) * radius;
+        const py = y + Math.sin(a) * radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+}
+
+function drawBackground() {
+    ctx.fillStyle = '#05070d';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle neon grid
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.045)';
+    ctx.lineWidth = 1;
+    const step = 64;
+    const drift = (performance.now() * 0.008) % step;
+    for (let x = -drift; x < W; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+    }
+    for (let y = -drift; y < H; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glow bleeding off the wall
+    const g = ctx.createLinearGradient(0, 0, wallW * 5, 0);
+    g.addColorStop(0, 'rgba(0, 240, 255, 0.10)');
+    g.addColorStop(1, 'rgba(0, 240, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, wallW * 5, H);
+
+    // Vignette
+    const v = ctx.createRadialGradient(W * 0.55, H * 0.5, Math.min(W, H) * 0.25, W * 0.55, H * 0.5, Math.max(W, H) * 0.78);
+    v.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    v.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+}
+
+function drawWall() {
+    const frac = wall.max > 0 ? clamp(wall.health / wall.max, 0, 1) : 0;
+    const hue = Math.round(frac * 150); // green when healthy, red when nearly dead
+
+    ctx.save();
+
+    // Wall body
+    const body = ctx.createLinearGradient(0, 0, wallW, 0);
+    body.addColorStop(0, '#070d16');
+    body.addColorStop(0.6, '#0b1624');
+    body.addColorStop(1, '#0e1d2e');
+    ctx.fillStyle = body;
+    ctx.fillRect(0, 0, wallW, H);
+
+    // Energy core rising with remaining integrity
+    const coreH = H * frac;
+    if (coreH > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, H - coreH, wallW, coreH);
+        ctx.clip();
+        const core = ctx.createLinearGradient(0, H, 0, H - coreH);
+        core.addColorStop(0, `hsla(${hue}, 100%, 55%, 0.55)`);
+        core.addColorStop(1, `hsla(${hue + 25}, 100%, 62%, 0.16)`);
+        ctx.fillStyle = core;
+        ctx.fillRect(0, 0, wallW, H);
+
+        // Moving scan line inside the core
+        const scanY = H - ((performance.now() * 0.12) % Math.max(1, coreH));
+        ctx.strokeStyle = `hsla(${hue}, 100%, 80%, 0.5)`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, scanY);
+        ctx.lineTo(wallW, scanY);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // Brick seams
+    ctx.strokeStyle = 'rgba(120, 200, 255, 0.10)';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < H; y += 42) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(wallW, y);
+        ctx.stroke();
+    }
+
+    // Neon outline
+    const neon = `hsl(${hue}, 100%, 62%)`;
+    ctx.shadowColor = neon;
+    ctx.shadowBlur = frac < 0.25 ? 26 : 16;
+    ctx.strokeStyle = neon;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, wallW - 3, H - 3);
+
+    // Glowing right face
+    ctx.beginPath();
+    ctx.moveTo(wallW - 2, 0);
+    ctx.lineTo(wallW - 2, H);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = neon;
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawEnemies() {
+    for (const e of enemies) {
+        const flashOn = e.hitFlash > 0;
+
+        // Attack beam
+        if (e.attacking) {
+            ctx.save();
+            ctx.strokeStyle = hexToRgba(e.color, 0.45);
+            ctx.shadowColor = e.color;
+            ctx.shadowBlur = 10;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(e.x - e.radius, e.y);
+            ctx.lineTo(wallW, e.y);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Body
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.rot);
+        ctx.shadowColor = e.color;
+        ctx.shadowBlur = flashOn ? 30 : 16;
+        ctx.strokeStyle = flashOn ? '#ffffff' : e.color;
+        ctx.fillStyle = hexToRgba(e.color, flashOn ? 0.45 : 0.14);
+        ctx.lineWidth = 2.5;
+        polygonPath(0, 0, e.radius, e.shape, 0);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner sigil
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = hexToRgba(e.color, 0.55);
+        ctx.lineWidth = 1;
+        polygonPath(0, 0, e.radius * 0.52, e.shape, Math.PI / e.shape);
+        ctx.stroke();
+        ctx.restore();
+
+        // Health bar
+        if (e.hp < e.maxHp) {
+            const bw = e.radius * 2;
+            const bx = e.x - bw / 2;
+            const by = e.y - e.radius - 10;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+            ctx.fillRect(bx, by, bw, 4);
+            ctx.fillStyle = e.color;
+            ctx.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), 4);
+        }
+    }
+}
+
+function drawArrows() {
+    for (const a of arrows) {
+        const mag = Math.hypot(a.vx, a.vy) || 1;
+        const ux = a.vx / mag;
+        const uy = a.vy / mag;
+        const tailX = a.x - ux * 24;
+        const tailY = a.y - uy * 24;
+
+        ctx.save();
+        ctx.strokeStyle = '#a9f6ff';
+        ctx.shadowColor = '#00f0ff';
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(a.x, a.y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+function drawParticles() {
+    for (const p of particles) {
+        const alpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        ctx.restore();
+    }
+}
+
+function drawArcherAndAim() {
+    const showAim = state === STATE.PLAYING || state === STATE.UPGRADE;
+
+    if (showAim) {
+        // Faint aim guide
+        const far = Math.hypot(W, H) + 80;
+        ctx.save();
+        ctx.setLineDash([6, 12]);
+        ctx.lineDashOffset = -(performance.now() * 0.03);
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.20)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(origin.x, origin.y);
+        ctx.lineTo(origin.x + Math.cos(aimAngle) * far, origin.y + Math.sin(aimAngle) * far);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // Archer / bow node
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    ctx.rotate(aimAngle);
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = '#00f0ff';
+    ctx.beginPath();
+    ctx.moveTo(-11, -10);
+    ctx.lineTo(15, 0);
+    ctx.lineTo(-11, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Core orb
+    ctx.save();
+    ctx.fillStyle = '#eaffff';
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(origin.x, origin.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Crosshair reticle
+    if (state === STATE.PLAYING) {
+        ctx.save();
+        ctx.translate(mouse.x, mouse.y);
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.8)';
+        ctx.shadowColor = '#00f0ff';
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2;
+            ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+            ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#eaffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+function drawBanner() {
+    if (bannerTimer <= 0) return;
+    const alpha = clamp(bannerTimer / 0.5, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 46px Orbitron, sans-serif';
+    ctx.fillStyle = '#eaffff';
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 28;
+    ctx.fillText(bannerText, W * 0.56, H * 0.32);
+    ctx.restore();
+}
+
+// ---------- Render ----------
+function render() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    drawBackground();
+
+    ctx.save();
+    if (shake > 0) {
+        ctx.translate(rand(-shake, shake) * 0.5, rand(-shake, shake) * 0.5);
+    }
+
+    drawWall();
+    drawEnemies();
+    drawArrows();
+    drawParticles();
+    drawArcherAndAim();
+    drawBanner();
+
+    ctx.restore();
+
+    if (flash > 0) {
+        ctx.fillStyle = `rgba(255, 59, 92, ${flash * 0.18})`;
+        ctx.fillRect(0, 0, W, H);
+    }
+}
+
+// ---------- Main loop ----------
+let lastTime = performance.now();
+
+function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+}
+
+// ---------- Input ----------
+function updatePointer(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = clientX - rect.left;
+    mouse.y = clientY - rect.top;
+    mouse.active = true;
+}
+
+window.addEventListener('pointermove', (e) => updatePointer(e.clientX, e.clientY), { passive: true });
+window.addEventListener('pointerdown', (e) => updatePointer(e.clientX, e.clientY), { passive: true });
+
+window.addEventListener('resize', resize);
+
+document.addEventListener('visibilitychange', () => {
+    // Avoid a huge delta jump when returning to the tab.
+    lastTime = performance.now();
 });
 
-// Version Tag - shows app version and latest commit hash
+els.btnStart.addEventListener('click', beginGame);
+els.btnRestart.addEventListener('click', beginGame);
+
+// ---------- Version tag ----------
 async function updateVersionTag() {
-    const tagEl = document.getElementById('version-tag');
-    if (!tagEl) return;
-    
-    const version = 'v1.0.1';
+    const version = 'v2.0.0';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
         const response = await fetch('https://api.github.com/repos/jacdavwill/inc-web-game/commits/main', { signal: controller.signal });
         clearTimeout(timeoutId);
-        if (!response.ok) {
-            throw new Error('GitHub API error');
-        }
+        if (!response.ok) throw new Error('GitHub API error');
         const data = await response.json();
         sha = data.sha ? data.sha.substring(0, 8) : 'unknown';
     } catch (e) {
         sha = 'offline';
     }
-    tagEl.textContent = `${version} • ${sha}`;
-}
-
-// Tab Management
-function switchTab(tabName) {
-    const tabs = document.querySelectorAll('.tab');
-    const contents = document.querySelectorAll('.tab-content');
-    
-    tabs.forEach(tab => {
-        tab.classList.toggle('active', tab.dataset.tab === tabName);
-    });
-    
-    contents.forEach(content => {
-        content.classList.toggle('active', content.id === tabName + '-section');
-    });
-}
-
-// Game Logic Functions
-function calculateCost(upgrade) {
-    const count = upgrade.count || 1;
-    const multiplier = upgrade.multiplier;
-    const baseCost = upgrade.baseCost;
-    return Math.floor(baseCost * Math.pow(multiplier, count - 1));
-}
-
-function getBaseCost(upgradeId) {
-    const defaultUpgrade = defaultUpgrades.find(u => u.id === upgradeId);
-    return defaultUpgrade ? defaultUpgrade.baseCost : 15;
-}
-
-function countUpgrades() {
-    let count = 0;
-    gameState.upgrades.forEach(u => {
-        if (u.purchased) count++;
-    });
-    return count;
-}
-
-function getResource(resourceId) {
-    return RESOURCES.find(r => r.id === resourceId);
-}
-
-function getDungeonLevel(level) {
-    return DUNGEON_LEVELS.find(d => d.level === level);
-}
-
-// Render Functions
-function renderUpgrades() {
-    upgradesList.innerHTML = '';
-    
-    gameState.upgrades.forEach(upgrade => {
-        const upgradeItem = document.createElement('div');
-        upgradeItem.className = 'upgrade-item' + (upgrade.purchased ? ' purchased' : '');
-
-        const header = document.createElement('div');
-        header.className = 'upgrade-header';
-        
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'upgrade-name';
-        nameSpan.textContent = upgrade.name;
-        header.appendChild(nameSpan);
-        
-        const multiplierSpan = document.createElement('span');
-        multiplierSpan.className = 'upgrade-multiplier';
-        multiplierSpan.textContent = `x${upgrade.multiplier.toFixed(1)}`;
-        header.appendChild(multiplierSpan);
-
-        const desc = document.createElement('p');
-        desc.className = 'upgrade-desc';
-        desc.textContent = upgrade.description;
-        header.appendChild(desc);
-
-        const costsDiv = document.createElement('div');
-        costsDiv.className = 'upgrade-costs';
-        
-        const currentCostDiv = document.createElement('div');
-        currentCostDiv.className = 'upgrade-cost';
-        const label1 = document.createElement('span');
-        label1.textContent = 'Current Cost:';
-        costsDiv.appendChild(label1);
-        
-        const currentCostValue = document.createElement('span');
-        currentCostValue.className = 'current';
-        currentCostValue.textContent = '$' + formatNumber(calculateCost(upgrade));
-        costsDiv.appendChild(currentCostValue);
-        
-        const purchasedCostDiv = document.createElement('div');
-        purchasedCostDiv.className = 'upgrade-cost';
-        purchasedCostDiv.innerHTML = `<span>Purchase: $${formatNumber(getBaseCost(upgrade.id))}</span>`;
-        costsDiv.appendChild(purchasedCostDiv);
-
-        const purchasedBadge = document.createElement('div');
-        purchasedBadge.className = 'purchased';
-        if (upgrade.purchased) {
-            purchasedBadge.textContent = `OWNED!`;
-        } else {
-            purchasedBadge.textContent = '';
-        }
-
-        upgradeItem.appendChild(header);
-        upgradeItem.appendChild(desc);
-        upgradeItem.appendChild(costsDiv);
-        upgradeItem.appendChild(purchasedBadge);
-
-        // Purchase button functionality
-        upgradeItem.addEventListener('click', () => {
-            if (!upgrade.purchased) {
-                const cost = calculateCost(upgrade);
-                if (gameState.credits >= cost) {
-                    gameState.credits -= cost;
-                    upgrade.purchased = true;
-                    upgrade.count = (upgrade.count || 0) + 1;
-                    gameState.stats.totalUpgrades++;
-                    gameState.stats.totalClicks++;
-                    generateEpicMoment();
-                    updateCurrencyDisplay();
-                    renderStats();
-                    renderUpgrades();
-                    saveGame();
-                }
-            }
-        });
-
-        upgradesList.appendChild(upgradeItem);
-    });
-}
-
-function renderStats() {
-    statsDisplay.innerHTML = '';
-    
-    const statRows = [
-        { label: 'Level', value: gameState.stats.level },
-        { label: 'Total XP', value: formatNumber(gameState.stats.xp) },
-        { label: 'Total Credits Earned', value: formatNumber(gameState.credits) },
-        { label: 'Highest Level Reached', value: formatNumber(gameState.stats.highestLevel) },
-        { label: 'Epic Moments', value: formatNumber(gameState.epics.length) },
-        { label: 'Dungeon Levels Cleared', value: formatNumber(gameState.dungeon.lastCompletedLevel ? gameState.dungeon.lastCompletedLevel : 0) }
-    ];
-
-    statRows.forEach(row => {
-        const rowDiv = document.createElement('div');
-        rowDiv.className = 'stat-row';
-        
-        const labelSpan = document.createElement('span');
-        labelSpan.textContent = row.label + ':';
-        
-        const valueSpan = document.createElement('span');
-        valueSpan.textContent = row.value;
-        
-        rowDiv.appendChild(labelSpan);
-        rowDiv.appendChild(valueSpan);
-        statsDisplay.appendChild(rowDiv);
-    });
-
-    if (ownedResourcesDisplay) {
-        let ownedText = '';
-        let hasAny = false;
-        for (const resourceId in gameState.resources) {
-            const resource = getResource(resourceId);
-            if (resource) {
-                ownedText += `${resource.name}: ${gameState.resources[resourceId]} | `;
-                hasAny = true;
-            }
-        }
-        ownedResourcesDisplay.textContent = hasAny ? ownedText : 'None';
+    if (els.versionTag) {
+        els.versionTag.textContent = `${version} • ${sha}`;
     }
 }
 
-function renderResources() {
-    resourcesList.innerHTML = '';
-    
-    const resourceIds = Object.keys(gameState.resources);
-    if (resourceIds.length === 0) {
-        resourcesList.innerHTML = '<p class="tab-description">No resources mined or siphoned yet. Enter a dungeon to gather magical resources!</p>';
-        return;
-    }
-    
-    resourceIds.forEach(resourceId => {
-        const resource = getResource(resourceId);
-        if (!resource) return;
-        
-        const resourceItem = document.createElement('div');
-        resourceItem.className = 'resource-card';
-        
-        const name = document.createElement('h3');
-        name.textContent = resource.name;
-        
-        const amount = document.createElement('p');
-        amount.className = 'resource-amount';
-        amount.textContent = `Amount: ${formatNumber(gameState.resources[resourceId])} ${resource.type === 'Mana' ? 'MP' : 'units'}`;
-        
-        const rarity = document.createElement('p');
-        rarity.className = 'wiki-rarity';
-        rarity.textContent = `Rarity: ${resource.rarity}`;
-        
-        const time = document.createElement('p');
-        time.className = 'wiki-time';
-        time.textContent = `Extraction Time: ${(resource.miningTime / 1000).toFixed(1)}s`;
-        
-        resourceItem.appendChild(name);
-        resourceItem.appendChild(amount);
-        resourceItem.appendChild(rarity);
-        resourceItem.appendChild(time);
-        resourcesList.appendChild(resourceItem);
-    });
-}
-
-function renderEpics() {
-    epicsList.innerHTML = '';
-    
-    gameState.epics.forEach(epic => {
-        const epicItem = document.createElement('li');
-        epicItem.className = 'epic-moment';
-        
-        const p1 = document.createElement('p');
-        p1.textContent = `You purchased the ${epic.name} for the first time!`;
-        const timeSpan = document.createElement('span');
-        timeSpan.textContent = ` - At level ${epic.level}`;
-        p1.appendChild(timeSpan);
-        
-        const timeElement = document.createElement('time');
-        timeElement.setAttribute('datetime', new Date().toISOString());
-        timeElement.textContent = 'Last updated: ' + epic.updatedAt;
-        
-        epicItem.appendChild(p1);
-        epicItem.appendChild(timeElement);
-        epicsList.appendChild(epicItem);
-    });
-}
-
-function renderWiki() {
-    wikiResourcesList.innerHTML = '';
-    
-    RESOURCES.forEach(resource => {
-        const wikiCard = document.createElement('div');
-        wikiCard.className = 'wiki-card';
-        
-        const h3 = document.createElement('h3');
-        h3.textContent = resource.name;
-        
-        const typeSpan = document.createElement('span');
-        typeSpan.className = 'wiki-type';
-        typeSpan.textContent = `Type: ${resource.type}`;
-        
-        const desc = document.createElement('p');
-        desc.className = 'wiki-desc';
-        desc.textContent = resource.description;
-        
-        const rarityRow = document.createElement('p');
-        rarityRow.className = 'wiki-rarity-row';
-        rarityRow.innerHTML = `<span class="wiki-rarity">Rarity: ${resource.rarity}</span>`;
-        
-        const quantityRow = document.createElement('p');
-        quantityRow.className = 'wiki-quantity';
-        quantityRow.textContent = `Clears for: ${formatNumber(resource.value)} ${resource.type === 'Mana' ? 'MP' : 'units'}`;
-        
-        const timeRow = document.createElement('p');
-        timeRow.className = 'wiki-time';
-        timeRow.textContent = `Extraction Time: ${(resource.miningTime / 1000).toFixed(1)}s`;
-        
-        wikiCard.appendChild(h3);
-        wikiCard.appendChild(typeSpan);
-        wikiCard.appendChild(desc);
-        wikiCard.appendChild(rarityRow);
-        wikiCard.appendChild(quantityRow);
-        wikiCard.appendChild(timeRow);
-        
-        wikiResourcesList.appendChild(wikiCard);
-    });
-}
-
-// Dungeon Rendering
-function renderDungeonLevels() {
-    dungeonLevelsList.innerHTML = '';
-    
-    DUNGEON_LEVELS.forEach(dungeon => {
-        const dungeonCard = document.createElement('div');
-        dungeonCard.className = 'dungeon-card' + (dungeon.level > gameState.dungeon.unlockedLevel ? ' locked' : '');
-        
-        const h3 = document.createElement('h3');
-        h3.textContent = `Level ${dungeon.level}: ${dungeon.name}`;
-        
-        const levelInfo = document.createElement('p');
-        levelInfo.className = 'level-info';
-        levelInfo.textContent = dungeon.description;
-        
-        const resourcesPreview = document.createElement('div');
-        resourcesPreview.className = 'resources-preview';
-        const availableResources = dungeon.availableResources || RESOURCES.filter(r => r.rarity === 'Common').map(r => r.name);
-        resourcesPreview.textContent = `Resources: ${availableResources.join(', ')}`;
-        
-        const enterBtn = document.createElement('button');
-        enterBtn.className = 'btn-dungeon';
-        enterBtn.textContent = gameState.dungeon.completedLevels.includes(dungeon.level) ? 'Replay' : 'Enter Dungeon';
-        enterBtn.disabled = dungeon.level > gameState.dungeon.unlockedLevel ? true : false;
-        
-        if (!enterBtn.disabled) {
-            enterBtn.addEventListener('click', () => enterDungeon(dungeon.level));
-        }
-        
-        dungeonCard.appendChild(h3);
-        dungeonCard.appendChild(levelInfo);
-        dungeonCard.appendChild(resourcesPreview);
-        dungeonCard.appendChild(enterBtn);
-        
-        dungeonLevelsList.appendChild(dungeonCard);
-    });
-}
-
-function renderDungeon() {
-    if (!gameState.dungeon.currentLevel) {
-        // Show dungeon selection
-        dungeonActive.style.display = 'none';
-        dungeonLevelsList.style.display = 'block';
-        return;
-    }
-    
-    // Show active dungeon
-    dungeonLevelsList.style.display = 'none';
-    dungeonActive.style.display = 'block';
-    
-    const dungeon = getDungeonLevel(gameState.dungeon.currentLevel.level);
-    const remaining = gameState.dungeon.nodes.length;
-
-    document.getElementById('dungeon-active-header').innerHTML = `
-        <h2>Dungeon Level ${dungeon.level}: ${dungeon.name}</h2>
-        <p class="dungeon-hint">Hover over a boulder to mine it. Move away to pause.</p>
-        <div class="dungeon-status">
-            <span id="boulders-remaining">${remaining} boulder${remaining === 1 ? '' : 's'} remaining</span>
-            <span id="mining-readout">Hover a boulder to start mining</span>
-        </div>
-        <div id="dungeon-actions">
-            <button id="btn-exit-dungeon" class="btn-exit-dungeon">Exit Early</button>
-            <button id="btn-complete-dungeon" class="btn-complete-dungeon" ${remaining > 0 ? 'disabled' : ''}>Complete Dungeon</button>
-        </div>
-    `;
-}
-
-// Ore vein colors by rarity
-const RARITY_COLORS = {
-    Common: '#9ca3af',
-    Uncommon: '#4ade80',
-    Rare: '#60a5fa',
-    'Very Rare': '#c084fc'
-};
-
-const HOVER_CAPABLE = window.matchMedia('(hover: hover)').matches;
-
-// Depleted boulders stay in the grid (invisible and non-interactive) so the
-// remaining boulders never shift position. The grid is rebuilt on the next run.
-
-function getBoulderEl(nodeId) {
-    return resourceNodesContainer.querySelector(`[data-node-id="${nodeId}"]`);
-}
-
-function updateDungeonStatus() {
-    const remaining = gameState.dungeon.nodes.length;
-    const remainingEl = document.getElementById('boulders-remaining');
-    if (remainingEl) {
-        remainingEl.textContent = `${remaining} boulder${remaining === 1 ? '' : 's'} remaining`;
-    }
-    const completeBtn = document.getElementById('btn-complete-dungeon');
-    if (completeBtn) {
-        completeBtn.disabled = remaining > 0;
-    }
-}
-
-function updateMiningReadout(node) {
-    const readout = document.getElementById('mining-readout');
-    if (!readout) return;
-
-    if (node && node.miningState === 'mining') {
-        const resource = getResource(node.resourceId);
-        readout.textContent = `Mining ${resource ? resource.name : 'resource'}… ${Math.floor(node.miningProgress)}%`;
-    } else if (gameState.dungeon.completed) {
-        readout.textContent = 'All boulders cleared! Complete the dungeon.';
-    } else {
-        readout.textContent = 'Hover a boulder to start mining';
-    }
-}
-
-function renderResourceNodes() {
-    resourceNodesContainer.innerHTML = '';
-
-    gameState.dungeon.nodes.forEach(node => {
-        const resource = getResource(node.resourceId);
-        if (!resource) return;
-
-        const boulder = document.createElement('button');
-        boulder.type = 'button';
-        boulder.className = 'boulder';
-        boulder.dataset.nodeId = node.id;
-        boulder.style.setProperty('--progress', node.miningProgress || 0);
-        boulder.style.setProperty('--ore', RARITY_COLORS[resource.rarity] || '#9ca3af');
-        boulder.style.setProperty('--rot', (Math.random() * 10 - 5).toFixed(1) + 'deg');
-        boulder.style.setProperty('--scale', (0.92 + Math.random() * 0.14).toFixed(2));
-        boulder.setAttribute(
-            'aria-label',
-            `${resource.name} boulder, ${node.quantity} ${resource.type === 'Mana' ? 'mana' : 'units'}. Hover to mine.`
-        );
-
-        boulder.innerHTML = `
-            <span class="boulder-shape">
-                <span class="boulder-ore"></span>
-                <span class="boulder-fill"></span>
-                <span class="boulder-cracks"></span>
-            </span>
-            <span class="boulder-tooltip">${resource.name} · ${node.quantity} ${resource.type === 'Mana' ? 'MP' : 'units'}</span>
-        `;
-
-        if (node.miningState === 'mining') {
-            boulder.classList.add('mining');
-        }
-
-        boulder.addEventListener('mouseenter', () => startMining(node.id));
-        boulder.addEventListener('mouseleave', () => pauseMining(node));
-
-        // Touch devices have no hover: tap to start/stop mining instead.
-        if (!HOVER_CAPABLE) {
-            boulder.addEventListener('click', () => {
-                if (node.miningState === 'mining') {
-                    pauseMining(node);
-                } else {
-                    startMining(node.id);
-                }
-            });
-        }
-
-        resourceNodesContainer.appendChild(boulder);
-    });
-
-    updateDungeonStatus();
-}
-
-// Dungeon Game Logic
-function enterDungeon(level) {
-    const dungeon = getDungeonLevel(level);
-    if (!dungeon) return;
-    
-    // Generate a grid of little resource boulders
-    const availableResources = dungeon.availableResources || RESOURCES.filter(r => r.rarity === 'Common').map(r => r.id);
-    const nodes = [];
-    const boulderCount = 12;
-    // Rarer ores hold fewer units, so every boulder takes a similar time to mine
-    const quantityByRarity = {
-        'Common': [3, 6],
-        'Uncommon': [2, 4],
-        'Rare': [2, 3],
-        'Very Rare': [1, 2]
+// ---------- Debug helpers (only active with ?debug in the URL) ----------
+if (new URLSearchParams(location.search).has('debug')) {
+    window.__neonWall = {
+        snapshot() {
+            return {
+                state, wave, score, kills,
+                wall: { health: Math.round(wall.health), max: wall.max },
+                enemies: enemies.length,
+                arrows: arrows.length,
+                spawnRemaining: Math.max(0, spawnQueue.length - spawnIndex)
+            };
+        },
+        listEnemies() {
+            return enemies.map(e => ({
+                type: e.type, x: Math.round(e.x), y: Math.round(e.y),
+                hp: Math.round(e.hp), attacking: e.attacking
+            }));
+        },
+        aimAt(x, y) { updatePointer(x, y); },
+        clearEnemies() { enemies = []; },
+        forceWaveClear() { enemies = []; spawnQueue = []; spawnIndex = 0; waveClearTimer = 0.89; },
+        damageWall(n) { damageWall(n, wallW + 6, H / 2); },
+        healWall() { wall.health = wall.max; updateHUD(); },
+        beginGame() { beginGame(); }
     };
-    
-    for (let i = 0; i < boulderCount; i++) {
-        const randomResourceId = availableResources[Math.floor(Math.random() * availableResources.length)];
-        const resource = getResource(randomResourceId);
-        if (!resource) continue;
-        const [minQty, maxQty] = quantityByRarity[resource.rarity] || [2, 4];
-        const quantity = Math.floor(Math.random() * (maxQty - minQty + 1)) + minQty;
-        
-        nodes.push({
-            id: 'boulder-' + Date.now() + '-' + i,
-            resourceId: randomResourceId,
-            quantity: quantity,
-            cleared: false,
-            miningState: 'idle',
-            miningProgress: 0,
-            miningInterval: null
-        });
-    }
-    
-    gameState.dungeon.currentLevel = dungeon;
-    gameState.dungeon.nodes = nodes;
-    gameState.dungeon.completed = false;
-    
-    renderDungeon();
-    renderResourceNodes();
-    saveGame();
 }
 
-function startMining(nodeId) {
-    const node = gameState.dungeon.nodes.find(n => n.id === nodeId);
-    if (!node || node.cleared || node.miningState === 'mining') return;
-    
-    const resource = getResource(node.resourceId);
-    if (!resource) return;
-    
-    // Pause any other boulder that is currently being mined
-    gameState.dungeon.nodes.forEach(n => {
-        if (n.id !== nodeId && n.miningState === 'mining') {
-            pauseMining(n);
-        }
-    });
-    
-    node.miningState = 'mining';
-    node.miningProgress = node.miningProgress || 0;
-    
-    const boulder = getBoulderEl(node.id);
-    if (boulder) boulder.classList.add('mining');
-    updateMiningReadout(node);
-    
-    // Mining duration: 1 second per unit for common resources (scales by rarity)
-    const durationMs = node.quantity * resource.miningTime;
-    const increment = (CONFIG.MINE_TICK_MS / durationMs) * 100;
-    const tickInterval = setInterval(() => {
-        if (node.miningState !== 'mining' || node.cleared) return;
-        
-        node.miningProgress = Math.min(100, node.miningProgress + increment);
-        const el = getBoulderEl(node.id);
-        if (el) el.style.setProperty('--progress', node.miningProgress);
-        updateMiningReadout(node);
-        
-        if (node.miningProgress >= 100) {
-            completeMining(node);
-        }
-    }, CONFIG.MINE_TICK_MS);
-    
-    node.miningInterval = tickInterval;
-}
-
-// Pausing keeps progress so re-hovering a boulder resumes where it left off
-function pauseMining(node) {
-    if (!node) return;
-    if (node.miningInterval) {
-        clearInterval(node.miningInterval);
-        node.miningInterval = null;
-    }
-    if (node.miningState === 'mining') {
-        node.miningState = 'idle';
-    }
-    const boulder = getBoulderEl(node.id);
-    if (boulder) boulder.classList.remove('mining');
-    updateMiningReadout(null);
-}
-
-function stopMining(nodeId) {
-    const node = gameState.dungeon.nodes.find(n => n.id === nodeId);
-    pauseMining(node);
-}
-
-function completeMining(node) {
-    if (node.miningInterval) {
-        clearInterval(node.miningInterval);
-        node.miningInterval = null;
-    }
-    node.miningState = 'idle';
-    node.miningProgress = 100;
-    node.cleared = true;
-    
-    const resource = getResource(node.resourceId);
-    if (resource) {
-        // Gain resources immediately, so they are kept even if the player exits early
-        gameState.resources[node.resourceId] = (gameState.resources[node.resourceId] || 0) + node.quantity;
-        gameState.credits += node.quantity * 2; // Bonus credits for clearing boulders
-    }
-    
-    // Remove the boulder from the dungeon
-    gameState.dungeon.nodes = gameState.dungeon.nodes.filter(n => n.id !== node.id);
-    
-    const el = getBoulderEl(node.id);
-    if (el) {
-        el.style.setProperty('--progress', 100);
-        el.classList.remove('mining');
-        el.classList.add('cleared');
-    }
-    
-    if (gameState.dungeon.nodes.length === 0) {
-        gameState.dungeon.completed = true;
-    }
-    
-    renderStats();
-    updateDungeonStatus();
-    updateMiningReadout(null);
-    updateCurrencyDisplay();
-    saveGame();
-}
-
-function completeDungeon() {
-    if (!gameState.dungeon.completed) return;
-    
-    // Grant dungeon completion rewards
-    const dungeon = gameState.dungeon.currentLevel;
-    gameState.credits += 50; // Completion bonus
-    
-    // Generate epic moment
-    const epicNames = [
-        'First Galactic Explorer',
-        'Time Traveler',
-        'Quantum Pioneer',
-        'Virtual Reality Architect',
-        'AI Developer',
-        'Cybernetics Engineer'
-    ];
-    const randomEpic = {
-        name: epicNames[Math.floor(Math.random() * epicNames.length)],
-        level: gameState.stats.level,
-        updatedAt: new Date().toLocaleString()
-    };
-    gameState.epics.push(randomEpic);
-    
-    // Mark level as completed and unlock next
-    gameState.dungeon.completedLevels.push(dungeon.level);
-    gameState.dungeon.lastCompletedLevel = dungeon.level;
-    if (dungeon.level < DUNGEON_LEVELS.length) {
-        gameState.dungeon.unlockedLevel = dungeon.level + 1;
-    }
-    
-    // Exit dungeon
-    gameState.dungeon.currentLevel = null;
-    gameState.dungeon.nodes = [];
-    gameState.dungeon.completed = false;
-    
-    generateEpicMoment();
-    renderDungeon();
-    renderDungeonLevels();
-    renderStats();
-    renderResources();
-    updateCurrencyDisplay();
-    saveGame();
-}
-
-function exitDungeon() {
-    gameState.dungeon.currentLevel = null;
-    gameState.dungeon.nodes = [];
-    gameState.dungeon.completed = false;
-    renderDungeon();
-    renderDungeonLevels();
-    renderStats();
-    renderResources();
-    saveGame();
-}
-
-// Generate Epic Moment
-function generateEpicMoment() {
-    const upgrades = gameState.upgrades.filter(u => u.purchased);
-    if (upgrades.length === 0) {
-        return;
-    }
-
-    const epicNames = [
-        'First Galactic Explorer',
-        'Time Traveler',
-        'Quantum Pioneer',
-        'Virtual Reality Architect',
-        'AI Developer',
-        'Cybernetics Engineer'
-    ];
-
-    const randomEpic = {
-        name: epicNames[Math.floor(Math.random() * epicNames.length)],
-        level: gameState.stats.level,
-        updatedAt: new Date().toLocaleString()
-    };
-
-    if (!gameState.epics.find(e => e.name === randomEpic.name)) {
-        gameState.epics.push(randomEpic);
-    }
-}
-
-// Save/Load Functions
-function saveGame() {
-    localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(gameState));
-}
-
-function loadGame() {
-    const savedData = localStorage.getItem(CONFIG.SAVE_KEY);
-    if (savedData) {
-        try {
-            const loadedState = JSON.parse(savedData);
-            gameState = { ...gameState, ...loadedState };
-            
-            const defaultIds = defaultUpgrades.map(u => u.id);
-            gameState.upgrades.forEach(u => {
-                if (!defaultIds.includes(u.id)) {
-                    u.purchased = false;
-                    u.boughtAt = null;
-                }
-            });
-            
-            // A dungeon saved mid-run should resume with all boulders paused
-            if (gameState.dungeon) {
-                gameState.dungeon.completed = false;
-                (gameState.dungeon.nodes || []).forEach(n => {
-                    n.miningState = 'idle';
-                    n.miningInterval = null;
-                    n.miningProgress = 0;
-                });
-            }
-        } catch (e) {
-            console.error('Failed to load game state:', e);
-        }
-    }
-}
-
-// Utility Functions
-function updateCurrencyDisplay() {
-    currencyDisplay.textContent = formatNumber(gameState.credits);
-    totalUpgradesDisplay.textContent = formatNumber(countUpgrades());
-    
-    // Update real-time clock
-    const options = { hour: 'numeric', minute: 'numeric' };
-    currentTimestamp.textContent = new Date().toLocaleTimeString(options);
-}
-
-function formatNumber(num) {
-    if (num >= 1000000) return (num / 1000000).toFixed(2) + 'M';
-    if (num >= 1000) return (num / 1000).toFixed(2) + 'k';
-    return num.toString();
-}
-
-function toggleForm() {
-    const panel = document.getElementById('settings-panel');
-    if (!panel) return;
-    panel.classList.toggle('open');
-}
-
-// Reset Game - wipe all saved browser data and return to the home screen
-function resetGame() {
-    try {
-        localStorage.clear();
-        sessionStorage.clear();
-    } catch (e) {
-        console.error('Failed to clear local storage:', e);
-    }
-
-    // Expire any cookies for this site (the game does not rely on them, but
-    // this guarantees a completely fresh start).
-    document.cookie.split(';').forEach(cookie => {
-        const name = cookie.split('=')[0].trim();
-        if (name) {
-            document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
-        }
-    });
-
-    // Reload into the game's home screen with a fresh state
-    location.reload();
-}
-
-// Form Submission Handler for Adding New Upgrades
-document.getElementById('new-upgrade-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    
-    const name = document.getElementById('new-upgrade-name').value;
-    const cost = parseInt(document.getElementById('new-upgrade-cost').value) || 10;
-    const multiplier = parseFloat(document.getElementById('new-upgrade-multiplier').value) || 1.5;
-    const description = document.getElementById('new-upgrade-description').value;
-    
-    const newUpgrade = {
-        id: 'upgrade-' + Date.now(),
-        name: name,
-        multiplier: multiplier,
-        description: description || 'A powerful new upgrade for your hero!',
-        baseCost: cost,
-        purchased: false,
-        boughtAt: null,
-        count: 1
-    };
-    
-    gameState.upgrades.push(newUpgrade);
-    renderUpgrades();
-    saveGame();
-});
-
-// Settings panel controls
-const settingsToggleBtn = document.getElementById('settings-toggle');
-if (settingsToggleBtn) settingsToggleBtn.addEventListener('click', toggleForm);
-const settingsCloseBtn = document.getElementById('settings-close');
-if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', toggleForm);
-const resetGameBtn = document.getElementById('reset-game');
-if (resetGameBtn) resetGameBtn.addEventListener('click', resetGame);
-
-// Tab Event Listeners
-document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-        switchTab(tab.dataset.tab);
-    });
-});
-
-// Event Delegation for Dungeon Action Buttons (Exit Early / Complete Dungeon)
-const dungeonActiveEl = document.getElementById('dungeon-active');
-if (dungeonActiveEl) {
-    dungeonActiveEl.addEventListener('click', (e) => {
-        const exitBtn = e.target.closest('#btn-exit-dungeon');
-        const completeBtn = e.target.closest('#btn-complete-dungeon');
-        if (exitBtn) {
-            exitDungeon();
-        } else if (completeBtn) {
-            completeDungeon();
-        }
+// ---------- Boot ----------
+function init() {
+    resize();
+    updateHUD();
+    updateVersionTag();
+    requestAnimationFrame((t) => {
+        lastTime = t;
+        requestAnimationFrame(frame);
     });
 }
 
-// Error handling
-document.addEventListener('error', (e) => {
-    console.error('Game error:', e);
-});
-
-console.log('Rise of the Hero - Incremental RPG Loaded!');
+init();

@@ -2,104 +2,80 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rise of the Hero - Incremental RPG</title>
-    <link rel="stylesheet" href="css/styles.css?v=1.0.1">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#05070d">
+    <title>Neon Wall — Arrow Defense</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/styles.css?v=2.0.0">
 </head>
 <body>
-    <div id="app">
-        <!-- Header -->
-        <header class="hero">
-            <div id="version-tag">v1.0.1 • loading...</div>
-            <h1>Rise of the Hero</h1>
-            <p class="tagline">An incremental RPG journey through time and space</p>
-        </header>
+    <canvas id="game-canvas"></canvas>
 
-        <!-- Main Game Area -->
-        <main id="game-container">
-            <div class="tabs">
-                <button class="tab active" data-tab="dungeon">Dungeon</button>
-                <button class="tab" data-tab="resources">Resources</button>
-                <button class="tab" data-tab="upgrade">Upgrades</button>
-                <button class="tab" data-tab="stats">Stats</button>
-                <button class="tab" data-tab="history">History</button>
-                <button class="tab" data-tab="wiki">Wiki</button>
-            </div>
+    <div id="version-tag">v2.0.0 • loading...</div>
 
-            <!-- Dungeon Tab -->
-            <section id="dungeon-section" class="tab-content active">
-                <h2>Enter the Dungeon</h2>
-                <p class="tab-description">Choose a dungeon level to enter. Deeper levels hold rarer resources.</p>
-                <div id="dungeon-levels-list"></div>
-                
-                <!-- Active Dungeon View -->
-                <div id="dungeon-active" style="display: none;">
-                    <div id="dungeon-active-header"></div>
-                    <div id="resource-nodes-container" class="resource-nodes-container"></div>
-                </div>
-            </section>
+    <!-- Heads-up display -->
+    <div id="hud">
+        <div class="hud-block wall-block">
+            <span class="hud-label">WALL INTEGRITY</span>
+            <div class="wall-bar"><div id="wall-fill"></div></div>
+            <span id="wall-text" class="hud-value">1000 / 1000</span>
+        </div>
 
-            <!-- Resources Tab -->
-            <section id="resources-section" class="tab-content">
-                <h2>Your Resources</h2>
-                <p class="tab-description">Track all the magical resources you have mined or siphoned from the depths.</p>
-                <div id="resources-list"></div>
-            </section>
+        <div class="hud-block wave-block">
+            <span class="hud-label">WAVE</span>
+            <span id="wave-text" class="hud-value big">1</span>
+            <span id="enemies-text" class="hud-sub">0 enemies</span>
+        </div>
 
-            <!-- Upgrades Tab -->
-            <section id="upgrade-section" class="tab-content">
-                <div id="upgrades-list"></div>
-                <div class="add-upgrade-form">
-                    <h3>Add New Upgrade</h3>
-                    <form id="new-upgrade-form">
-                        <input type="text" id="new-upgrade-name" placeholder="Upgrade Name" required>
-                        <input type="number" id="new-upgrade-cost" placeholder="Base Cost" min="10" value="10" required>
-                        <input type="number" id="new-upgrade-multiplier" placeholder="Multiplier (1.5)" step="0.1" min="1.0" value="1.5" required>
-                        <input type="text" id="new-upgrade-description" placeholder="Description">
-                        <button type="submit">Add Upgrade</button>
-                    </form>
-                </div>
-            </section>
-
-            <!-- Stats Tab -->
-            <section id="stats-section" class="tab-content">
-                <h2>Your Statistics</h2>
-                <div id="stats-display"></div>
-            </section>
-
-            <!-- History Tab -->
-            <section id="history-section" class="tab-content">
-                <h2>Epic Moments</h2>
-                <ul id="epic-moments-list"></ul>
-            </section>
-
-            <!-- Wiki Tab -->
-            <section id="wiki-section" class="tab-content">
-                <h2>Resource Wiki</h2>
-                <div id="wiki-resources-list"></div>
-            </section>
-        </main>
-
-        <!-- Floating Action Button for Mobile -->
-        <button class="fab" id="settings-toggle" aria-label="Open settings">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-                <path d="M19 6h-5V5a2 2 0 00-4 0v1H7a2 2 0 00-2 2v9a2 2 0 002 2h10a2 2 0 002-2V8a2 2 0 00-2-2z"/>
-            </svg>
-        </button>
-
-        <!-- Settings Panel -->
-        <aside id="settings-panel">
-            <button class="close-settings" id="settings-close">Close</button>
-            <button class="reset-btn" id="reset-game">Reset Game</button>
-            <div id="settings-options">
-                <p><strong>Current Time:</strong> <span id="current-time"></span></p>
-                <p><strong>Currency:</strong> <span id="currency-display">$<span id="amount"></span></span></p>
-                <p><strong>Total Upgrades Purchased:</strong> <span id="total-upgrades"></span></p>
-            </div>
-        </aside>
+        <div class="hud-block score-block">
+            <span class="hud-label">SCORE</span>
+            <span id="score-text" class="hud-value">0</span>
+            <span class="hud-label kills-label">KILLS</span>
+            <span id="kills-text" class="hud-value">0</span>
+        </div>
     </div>
 
-    <!-- JavaScript -->
-    <script type="module" src="js/main.js?v=1.0.1"></script>
+    <div id="hint">Move the mouse to aim · arrows fire automatically</div>
+
+    <!-- Start menu -->
+    <div id="menu-overlay" class="overlay">
+        <div class="panel">
+            <h1 class="neon-title">NEON WALL</h1>
+            <p class="subtitle">Arrow Defense</p>
+            <p class="desc">The horde surges from the right. Hold the line and keep the wall standing.</p>
+            <ul class="controls">
+                <li><span class="key">MOUSE</span> Aim your bow</li>
+                <li><span class="key">AUTO</span> Arrows fire on their own</li>
+                <li><span class="key">WALL</span> Survive as many waves as you can</li>
+            </ul>
+            <button id="btn-start" class="neon-btn">Start Defense</button>
+        </div>
+    </div>
+
+    <!-- Upgrade selection -->
+    <div id="upgrade-overlay" class="overlay hidden">
+        <div class="panel wide">
+            <h2 id="upgrade-title" class="neon-title small">WAVE CLEARED</h2>
+            <p class="desc">Choose an upgrade to fortify your defense.</p>
+            <div id="upgrade-cards" class="cards"></div>
+        </div>
+    </div>
+
+    <!-- Game over -->
+    <div id="gameover-overlay" class="overlay hidden">
+        <div class="panel">
+            <h1 class="neon-title danger">WALL BREACHED</h1>
+            <p class="desc">The horde broke through on wave <span id="final-wave">1</span>.</p>
+            <div class="final-stats">
+                <div class="final-stat"><span id="final-score">0</span><label>SCORE</label></div>
+                <div class="final-stat"><span id="final-kills">0</span><label>KILLS</label></div>
+            </div>
+            <button id="btn-restart" class="neon-btn danger-btn">Try Again</button>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js?v=2.0.0"></script>
 </body>
 </html>
