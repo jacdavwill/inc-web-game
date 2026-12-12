@@ -677,6 +677,7 @@ body {
 
 /* Settings Panel */
 #settings-panel {
+    display: none;
     position: fixed;
     top: 100px;
     right: 2rem;
@@ -684,6 +685,11 @@ body {
     padding: 1.5rem;
     border-radius: 8px;
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    z-index: 50;
+}
+
+#settings-panel.open {
+    display: block;
 }
 
 .close-settings {

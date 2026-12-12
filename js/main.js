@@ -831,12 +831,29 @@ function formatNumber(num) {
 
 function toggleForm() {
     const panel = document.getElementById('settings-panel');
-    panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+    if (!panel) return;
+    panel.classList.toggle('open');
 }
 
-// Reset Game - clear local storage and refresh
+// Reset Game - wipe all saved browser data and return to the home screen
 function resetGame() {
-    localStorage.removeItem(CONFIG.SAVE_KEY);
+    try {
+        localStorage.clear();
+        sessionStorage.clear();
+    } catch (e) {
+        console.error('Failed to clear local storage:', e);
+    }
+
+    // Expire any cookies for this site (the game does not rely on them, but
+    // this guarantees a completely fresh start).
+    document.cookie.split(';').forEach(cookie => {
+        const name = cookie.split('=')[0].trim();
+        if (name) {
+            document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+        }
+    });
+
+    // Reload into the game's home screen with a fresh state
     location.reload();
 }
 
@@ -864,6 +881,14 @@ document.getElementById('new-upgrade-form').addEventListener('submit', (e) => {
     renderUpgrades();
     saveGame();
 });
+
+// Settings panel controls
+const settingsToggleBtn = document.getElementById('settings-toggle');
+if (settingsToggleBtn) settingsToggleBtn.addEventListener('click', toggleForm);
+const settingsCloseBtn = document.getElementById('settings-close');
+if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', toggleForm);
+const resetGameBtn = document.getElementById('reset-game');
+if (resetGameBtn) resetGameBtn.addEventListener('click', resetGame);
 
 // Tab Event Listeners
 document.querySelectorAll('.tab').forEach(tab => {

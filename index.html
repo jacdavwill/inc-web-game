@@ -81,7 +81,7 @@
         </main>
 
         <!-- Floating Action Button for Mobile -->
-        <button class="fab" onclick="toggleForm()">
+        <button class="fab" id="settings-toggle" aria-label="Open settings">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
                 <path d="M19 6h-5V5a2 2 0 00-4 0v1H7a2 2 0 00-2 2v9a2 2 0 002 2h10a2 2 0 002-2V8a2 2 0 00-2-2z"/>
             </svg>
@@ -89,8 +89,8 @@
 
         <!-- Settings Panel -->
         <aside id="settings-panel">
-            <button class="close-settings" onclick="toggleForm()">Close</button>
-            <button class="reset-btn" onclick="resetGame()">Reset Game</button>
+            <button class="close-settings" id="settings-close">Close</button>
+            <button class="reset-btn" id="reset-game">Reset Game</button>
             <div id="settings-options">
                 <p><strong>Current Time:</strong> <span id="current-time"></span></p>
                 <p><strong>Currency:</strong> <span id="currency-display">$<span id="amount"></span></span></p>
