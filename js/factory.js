@@ -503,7 +503,6 @@ export function getTierFamily(tier) {
     return entry ? entry.family : 'white';
 }
 
- (up to 8x6 grid).
 // Lowercase codes use primary metal; uppercase T/S/H or accent-marked stages scale up with machine tier.
 const BLUEPRINT_ROLE_MAP = {
     o: { stageId: 'raw', accent: false },
