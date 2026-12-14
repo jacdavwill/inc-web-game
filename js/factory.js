@@ -1172,8 +1172,8 @@ export function sanitizeFactoryState(saved) {
                 };
                 if (slot.stageId === 'raw' && slot.oreId && findOre(slot.oreId)) {
                     fresh.workbenchSlots[i].oreId = slot.oreId;
-                    if (Number.isFinite(slot.tier)) fresh.workbenchSlots[i].tier = slot.tier;
                 }
+                if (Number.isFinite(slot.tier)) fresh.workbenchSlots[i].tier = slot.tier;
             }
         }
         if (Array.isArray(saved.workbenchOverflow)) {
@@ -1276,6 +1276,10 @@ export function sanitizeFactoryState(saved) {
                     loaded: cleanLoaded,
                     elapsed: hasBatch && Number.isFinite(savedJob.elapsed) ? Math.max(0, savedJob.elapsed) : 0
                 };
+                if (Number.isFinite(savedJob.tier)) fresh.jobs[m.id].tier = savedJob.tier;
+                if (savedJob.loadedOre && typeof savedJob.loadedOre === 'object') {
+                    fresh.jobs[m.id].loadedOre = savedJob.loadedOre;
+                }
             }
         }
     }
@@ -1292,6 +1296,10 @@ export function sanitizeFactoryState(saved) {
                     stageId: cell.stageId,
                     qty: Math.floor(cell.qty)
                 };
+                if (cell.stageId === 'raw' && cell.oreId && findOre(cell.oreId)) {
+                    fresh.craftGrid[i].oreId = cell.oreId;
+                }
+                if (Number.isFinite(cell.tier)) fresh.craftGrid[i].tier = cell.tier;
             }
         }
     }
@@ -1394,6 +1402,7 @@ export function machineJobSnapshot(factory, machineId) {
             active: false,
             waitingInputs: false,
             systemId: null,
+            tier: null,
             batchesLeft: 0,
             cycleSec,
             remainingSec: 0,
@@ -1413,6 +1422,7 @@ export function machineJobSnapshot(factory, machineId) {
         active,
         waitingInputs: !active,
         systemId: job.systemId,
+        tier: Number.isFinite(job.tier) ? job.tier : null,
         batchesLeft,
         cycleSec,
         remainingSec,
@@ -1421,7 +1431,7 @@ export function machineJobSnapshot(factory, machineId) {
     };
 }
 
-export function canAcceptWorkbenchItem(factory, machineId, systemId, stageId) {
+export function canAcceptWorkbenchItem(factory, machineId, systemId, stageId, tier = null) {
     const machine = findMachine(machineId);
     if (!machine || !machine.inputs || !machine.inputs[stageId]) {
         return { ok: false, reason: 'Incompatible material for this machine' };
@@ -1432,6 +1442,12 @@ export function canAcceptWorkbenchItem(factory, machineId, systemId, stageId) {
         return {
             ok: false,
             reason: `Cancel ${curSys ? curSys.metalName : 'current'} job first`
+        };
+    }
+    if (existing && Number.isFinite(existing.tier) && Number.isFinite(tier) && existing.tier !== tier) {
+        return {
+            ok: false,
+            reason: `Cancel the Tier ${existing.tier} job first (this is Tier ${tier})`
         };
     }
     return { ok: true, reason: '' };
@@ -1487,7 +1503,9 @@ export function flushWorkbenchOverflow(factory) {
         const matchSlot = factory.workbenchSlots.find(s => s
             && s.systemId === entry.systemId
             && s.stageId === entry.stageId
-            && (entry.stageId !== 'raw' || (s.oreId || null) === (entry.oreId || null)));
+            && (entry.stageId === 'raw'
+                ? (s.oreId || null) === (entry.oreId || null)
+                : (Number.isFinite(s.tier) ? s.tier : null) === (Number.isFinite(entry.tier) ? entry.tier : null)));
         if (matchSlot) {
             matchSlot.qty += entry.qty;
             moved = true;
@@ -1500,10 +1518,8 @@ export function flushWorkbenchOverflow(factory) {
                 stageId: entry.stageId,
                 qty: entry.qty
             };
-            if (entry.stageId === 'raw' && entry.oreId) {
-                slot.oreId = entry.oreId;
-                if (Number.isFinite(entry.tier)) slot.tier = entry.tier;
-            }
+            if (entry.stageId === 'raw' && entry.oreId) slot.oreId = entry.oreId;
+            if (Number.isFinite(entry.tier)) slot.tier = entry.tier;
             factory.workbenchSlots[emptyIdx] = slot;
             moved = true;
         } else {
@@ -1521,14 +1537,16 @@ export function addMaterialToWorkbench(factory, systemId, stageId, amount, opts 
         return false;
     }
     ensureWorkbenchSlotsSize(factory);
-    // Raw ore keeps its tier identity so each mined ore (e.g. Ferrite Iron)
-    // shows up as its own inventory stack instead of being merged by family.
+    // Raw ore keeps its ore identity, and every processed stage carries the
+    // source ore tier so Tier 2 ore stays Tier 2 through the whole pipeline.
     const oreId = stageId === 'raw' ? (opts.oreId || null) : null;
-    const tier = stageId === 'raw' && Number.isFinite(opts.tier) ? opts.tier : null;
+    const tier = Number.isFinite(opts.tier) ? opts.tier : null;
     const matches = (s) => s
         && s.systemId === systemId
         && s.stageId === stageId
-        && (stageId !== 'raw' || (s.oreId || null) === oreId);
+        && (stageId === 'raw'
+            ? (s.oreId || null) === oreId
+            : (Number.isFinite(s.tier) ? s.tier : null) === tier);
     const existing = factory.workbenchSlots.find(matches);
     if (existing) {
         existing.qty += qty;
@@ -1538,10 +1556,8 @@ export function addMaterialToWorkbench(factory, systemId, stageId, amount, opts 
     const emptyIdx = factory.workbenchSlots.indexOf(null);
     if (emptyIdx >= 0) {
         const slot = { systemId, stageId, qty };
-        if (oreId) {
-            slot.oreId = oreId;
-            if (tier !== null) slot.tier = tier;
-        }
+        if (oreId) slot.oreId = oreId;
+        if (tier !== null) slot.tier = tier;
         factory.workbenchSlots[emptyIdx] = slot;
         syncWorkbenchTotals(factory);
         return true;
@@ -1549,15 +1565,15 @@ export function addMaterialToWorkbench(factory, systemId, stageId, amount, opts 
     if (!Array.isArray(factory.workbenchOverflow)) factory.workbenchOverflow = [];
     const overflowMatch = factory.workbenchOverflow.find(e => e.systemId === systemId
         && e.stageId === stageId
-        && (stageId !== 'raw' || (e.oreId || null) === oreId));
+        && (stageId === 'raw'
+            ? (e.oreId || null) === oreId
+            : (Number.isFinite(e.tier) ? e.tier : null) === tier));
     if (overflowMatch) {
         overflowMatch.qty += qty;
     } else {
         const entry = { systemId, stageId, qty };
-        if (oreId) {
-            entry.oreId = oreId;
-            if (tier !== null) entry.tier = tier;
-        }
+        if (oreId) entry.oreId = oreId;
+        if (tier !== null) entry.tier = tier;
         factory.workbenchOverflow.push(entry);
     }
     syncWorkbenchTotals(factory);
@@ -1590,10 +1606,8 @@ export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
             stageId: src.stageId,
             qty: moveQty
         };
-        if (src.stageId === 'raw' && src.oreId) {
-            slot.oreId = src.oreId;
-            if (Number.isFinite(src.tier)) slot.tier = src.tier;
-        }
+        if (src.stageId === 'raw' && src.oreId) slot.oreId = src.oreId;
+        if (Number.isFinite(src.tier)) slot.tier = src.tier;
         factory.workbenchSlots[toIdx] = slot;
         src.qty -= moveQty;
         if (src.qty <= 0) factory.workbenchSlots[fromIdx] = null;
@@ -1604,7 +1618,9 @@ export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
 
     const sameKind = dst.systemId === src.systemId
         && dst.stageId === src.stageId
-        && (src.stageId !== 'raw' || (dst.oreId || null) === (src.oreId || null));
+        && (src.stageId === 'raw'
+            ? (dst.oreId || null) === (src.oreId || null)
+            : (Number.isFinite(dst.tier) ? dst.tier : null) === (Number.isFinite(src.tier) ? src.tier : null));
     if (sameKind) {
         dst.qty += moveQty;
         src.qty -= moveQty;
@@ -1632,7 +1648,7 @@ export function loadWorkbenchSlotIntoMachine(factory, machineId, slotIdx, qty) {
     if (!src || src.qty <= 0) {
         return { ok: false, reason: 'Empty workbench slot' };
     }
-    const check = canAcceptWorkbenchItem(factory, machineId, src.systemId, src.stageId);
+    const check = canAcceptWorkbenchItem(factory, machineId, src.systemId, src.stageId, src.tier);
     if (!check.ok) return check;
 
     const machine = findMachine(machineId);
@@ -1653,6 +1669,9 @@ export function loadWorkbenchSlotIntoMachine(factory, machineId, slotIdx, qty) {
             elapsed: 0
         };
         factory.jobs[machineId] = job;
+    }
+    if (Number.isFinite(src.tier) && !Number.isFinite(job.tier)) {
+        job.tier = src.tier;
     }
     job.loaded[stageId] = (job.loaded[stageId] || 0) + take;
     if (stageId === 'raw' && src.oreId) {
@@ -1705,7 +1724,7 @@ export function cancelMachineJob(factory, machineId) {
         for (const [stageId, qty] of Object.entries(job.loaded)) {
             if (qty > 0) {
                 const oreMeta = job.loadedOre?.[stageId];
-                addMaterialToWorkbench(factory, sysId, stageId, qty, oreMeta || {});
+                addMaterialToWorkbench(factory, sysId, stageId, qty, oreMeta || { tier: job.tier });
             }
         }
     }
@@ -1783,10 +1802,8 @@ export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1)
         factory.craftGrid[gridIdx].qty += take;
     } else {
         const cell = { systemId: sysId, stageId, qty: take };
-        if (stageId === 'raw' && src.oreId) {
-            cell.oreId = src.oreId;
-            if (Number.isFinite(src.tier)) cell.tier = src.tier;
-        }
+        if (stageId === 'raw' && src.oreId) cell.oreId = src.oreId;
+        if (Number.isFinite(src.tier)) cell.tier = src.tier;
         factory.craftGrid[gridIdx] = cell;
     }
 
@@ -1810,10 +1827,8 @@ export function moveCraftingGridItem(factory, fromGridIdx, toGridIdx, qty = Infi
 
     if (!dst) {
         const cell = { systemId: src.systemId, stageId: src.stageId, qty: take };
-        if (src.stageId === 'raw' && src.oreId) {
-            cell.oreId = src.oreId;
-            if (Number.isFinite(src.tier)) cell.tier = src.tier;
-        }
+        if (src.stageId === 'raw' && src.oreId) cell.oreId = src.oreId;
+        if (Number.isFinite(src.tier)) cell.tier = src.tier;
         factory.craftGrid[toGridIdx] = cell;
         src.qty -= take;
         if (src.qty <= 0) factory.craftGrid[fromGridIdx] = null;
@@ -2003,14 +2018,15 @@ export function produceFromCraftingWorkbench(factory, preferredMachineId = null)
 
 function consumeLoadedBatchAndProduce(factory, machine, job) {
     const sysId = job.systemId;
+    const tier = Number.isFinite(job.tier) ? job.tier : null;
     for (const [mat, req] of Object.entries(machine.inputs)) {
         job.loaded[mat] = Math.max(0, (job.loaded[mat] || 0) - req);
     }
     if (machine.outputShape) {
-        addMaterialToWorkbench(factory, sysId, machine.outputShape, 1);
+        addMaterialToWorkbench(factory, sysId, machine.outputShape, 1, { tier });
     } else if (machine.outputs) {
         for (const [outMat, gain] of Object.entries(machine.outputs)) {
-            addMaterialToWorkbench(factory, sysId, outMat, gain);
+            addMaterialToWorkbench(factory, sysId, outMat, gain, { tier });
         }
     }
 }

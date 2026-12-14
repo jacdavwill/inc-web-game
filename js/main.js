@@ -2873,21 +2873,18 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
     }
     const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
     const slotInfo = inventorySlotInfo(slot);
+    const tierSuffix = slotInfo.tier ? ` · Tier ${slotInfo.tier}` : '';
     const titleText = slot.stageId === 'raw' && slot.oreId
-        ? `${slotInfo.name}${slotInfo.tier ? ` · Tier ${slotInfo.tier}` : ''}`
-        : `${sys.metalName} · ${stageLabel(slot.stageId)}`;
-    tip.style.borderColor = hexToRgba(sys.color, 0.65);
+        ? `${slotInfo.name}${tierSuffix}`
+        : `${sys.metalName} · ${stageLabel(slot.stageId)}${tierSuffix}`;
+    tip.style.borderColor = hexToRgba(slotInfo.color, 0.65);
     tip.innerHTML = `
         <span class="wb-tooltip-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
         <div class="wb-tooltip-body">
             <div class="wb-tooltip-title" style="color:${iconColor};">${titleText}</div>
             <div class="wb-tooltip-meta">Count: ${slot.qty.toLocaleString()}</div>
-            <div class="wb-tooltip-target">${STAGE_ACCEPTOR_NAMES[slot.stageId] || 'Workbench material'}</div>
         </div>
     `;
-    if (slot.stageId === 'raw' && slot.oreId) {
-        tip.style.borderColor = hexToRgba(slotInfo.color, 0.65);
-    }
     positionTooltipElement(tip, anchorEl);
 }
 
@@ -2979,7 +2976,7 @@ function applyWorkbenchSelectionHighlights() {
         if (!activeSlot) {
             card.classList.remove('is-drop-valid', 'is-drop-invalid', 'is-clickable-target');
         } else {
-            const check = canAcceptWorkbenchItem(meta.factory, mId, activeSlot.systemId, activeSlot.stageId);
+            const check = canAcceptWorkbenchItem(meta.factory, mId, activeSlot.systemId, activeSlot.stageId, activeSlot.tier);
             card.classList.toggle('is-drop-valid', check.ok);
             card.classList.toggle('is-drop-invalid', !check.ok);
             card.classList.toggle('is-clickable-target', check.ok);
@@ -3258,7 +3255,7 @@ function updateWorkbenchDragPointer(clientX, clientY) {
             if (mId !== hoveredMachineId || drag.sourceType !== 'inventory') {
                 card.classList.remove('is-drop-hover', 'is-drop-blocked');
             } else {
-                const check = canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId);
+                const check = canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId, drag.tier);
                 card.classList.toggle('is-drop-hover', check.ok);
                 card.classList.toggle('is-drop-blocked', !check.ok);
             }
@@ -3418,8 +3415,9 @@ function formatMachineLiveStatusHtml(machine, snap, jobSys, sysColor) {
     if (!snap.hasJob || !jobSys) {
         return 'Idle · Drop items here';
     }
+    const tierTag = snap.tier ? ` · T${snap.tier}` : '';
     if (snap.active) {
-        return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span> · ${snap.batchesLeft} queued`;
+        return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span>${tierTag} · ${snap.batchesLeft} queued`;
     }
     const missing = [];
     for (const [mat, req] of Object.entries(machine.inputs)) {
@@ -3428,7 +3426,7 @@ function formatMachineLiveStatusHtml(machine, snap, jobSys, sysColor) {
             missing.push(`${req - have} ${stageLabel(mat)}`);
         }
     }
-    return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span> · Need ${missing.join(', ') || 'inputs'}`;
+    return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span>${tierTag} · Need ${missing.join(', ') || 'inputs'}`;
 }
 
 function formatConcreteRecipeForMetal(machine, sys) {
@@ -3513,7 +3511,7 @@ function inventorySlotInfo(slot) {
         color,
         iconColor: sys && sys.id === 'black' ? '#d8b4fe' : color,
         glow: sys ? sys.glow : 'rgba(0, 240, 255, 0.35)',
-        tier: slot.stageId === 'raw' && Number.isFinite(slot.tier) ? slot.tier : null
+        tier: Number.isFinite(slot.tier) ? slot.tier : null
     };
 }
 
@@ -3526,7 +3524,7 @@ function inventoryMatchesFilter(slot) {
     }
     if (inventoryFilter.startsWith('tier:')) {
         const want = Number(inventoryFilter.slice(5));
-        return slot.stageId === 'raw' && Number(slot.tier) === want;
+        return Number(slot.tier) === want;
     }
     return true;
 }
@@ -3673,6 +3671,7 @@ function bindInventorySlotTiles() {
                 craftIndex: null,
                 systemId: liveSlot.systemId,
                 stageId: liveSlot.stageId,
+                tier: Number.isFinite(liveSlot.tier) ? liveSlot.tier : null,
                 stackQty: liveSlot.qty,
                 heldQty: defaultOne ? Math.min(liveSlot.qty, 1) : liveSlot.qty,
                 bubbleId: defaultOne ? '1' : 'all',
@@ -6397,7 +6396,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.3';
+    const version = 'v2.2.4';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
