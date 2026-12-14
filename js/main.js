@@ -4198,29 +4198,6 @@ function renderFactoryComponentsTab() {
 function renderFactory() {
     refreshCores();
     for (const tabBtn of els.factoryTabs) {
-
-// Close factory and deselect on outside click
-document.addEventListener('click', (e) => {
-    const factoryOverlay = els.factoryOverlay;
-    const miningOverlay = els.miningOverlay;
-    
-    // Check if click was outside factory overlay
-    if (factoryOverlay && !factoryOverlay.contains(e.target) && !e.target.closest('[data-factory-tab]')) {
-        closeFactory();
-        // Reset workbench selection
-        if (workbenchState.selectedSlot !== null) {
-            workbenchState.selectedSlot = null;
-            applyWorkbenchSelectionHighlights();
-        }
-    }
-    
-    // Check if click was outside mining overlay
-    if (miningOverlay && !miningOverlay.contains(e.target)) {
-        closeMine();
-    }
-});
-
-
         const isActive = tabBtn.dataset.factoryTab === activeFactoryTab;
         tabBtn.classList.toggle('active', isActive);
         tabBtn.setAttribute('aria-selected', String(isActive));
@@ -6021,6 +5998,20 @@ els.btnTowers.addEventListener('click', openTowers);
 els.btnTowersBack.addEventListener('click', closeTowers);
 if (els.btnFactory) els.btnFactory.addEventListener('click', openFactory);
 if (els.btnFactoryBack) els.btnFactoryBack.addEventListener('click', closeFactory);
+if (els.factoryOverlay) {
+    els.factoryOverlay.addEventListener('click', (e) => {
+        if (state !== STATE.FACTORY) return;
+        // Clicks on interactive forge controls should not deselect.
+        const interactive = e.target.closest(
+            'button, select, input, label, a, [data-machine-card], [data-wb-slot], .craft-cell, .workbench-ghost'
+        );
+        if (interactive) return;
+        if (workbenchState.selectedSlot !== null) {
+            workbenchState.selectedSlot = null;
+            applyWorkbenchSelectionHighlights();
+        }
+    });
+}
 for (const tabBtn of els.factoryTabs) {
     tabBtn.addEventListener('click', () => {
         activeFactoryTab = tabBtn.dataset.factoryTab || 'machines';
@@ -6029,6 +6020,12 @@ for (const tabBtn of els.factoryTabs) {
 }
 if (els.btnMine) els.btnMine.addEventListener('click', openMine);
 if (els.btnMineBack) els.btnMineBack.addEventListener('click', closeMine);
+if (els.mineFilterFamily) els.mineFilterFamily.addEventListener('change', () => {
+    if (activeMineTab === 'ores') renderMineSidebar();
+});
+if (els.mineSortBy) els.mineSortBy.addEventListener('change', () => {
+    if (activeMineTab === 'ores') renderMineSidebar();
+});
 for (const tabBtn of els.mineTabs) {
     tabBtn.addEventListener('click', () => {
         activeMineTab = tabBtn.dataset.mineTab || 'planet';
@@ -6274,7 +6271,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.1';
+    const version = 'v2.2.2';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
