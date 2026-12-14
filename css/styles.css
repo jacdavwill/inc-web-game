@@ -3215,15 +3215,21 @@ body.in-menu #btn-pause {
     min-height: 0;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 10px;
-    padding: 2px 4px 2px 2px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 12px;
+    padding: 4px;
     align-items: start;
 }
 
 @media (max-width: 680px) {
     .craft-upper-split {
         grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 960px) {
+    .craft-upper-split {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
 }
 
