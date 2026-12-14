@@ -29,6 +29,7 @@ import {
     moveWorkbenchSlotItems,
     cancelMachineJob,
     getMachineBlueprint,
+    getTierColor,
     blueprintCenteredOffset,
     pasteBlueprintGhost,
     clearCraftGhost,
