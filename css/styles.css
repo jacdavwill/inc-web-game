@@ -2195,7 +2195,8 @@ body.in-menu #btn-pause {
 
 /* ---------- Plasma Factory ---------- */
 .factory-screen {
-    gap: 12px;
+    width: min(1240px, 100%);
+    gap: 10px;
 }
 
 .factory-header-meta {
@@ -2923,8 +2924,8 @@ body.in-menu #btn-pause {
 .workbench-slots-grid {
     display: grid;
     grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 7px;
-    max-height: 152px;
+    gap: 6px;
+    max-height: clamp(98px, 18vh, 146px);
     overflow-y: auto;
     padding: 2px;
 }
@@ -2934,8 +2935,8 @@ body.in-menu #btn-pause {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 58px;
-    padding: 6px;
+    min-height: clamp(44px, 6.2vh, 56px);
+    padding: 5px;
     background: rgba(8, 17, 34, 0.9);
     border: 1px solid rgba(0, 240, 255, 0.28);
     border-radius: 10px;
@@ -3215,13 +3216,13 @@ body.in-menu #btn-pause {
     min-height: 0;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 12px;
-    padding: 2px 4px 4px 2px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 2px 4px 2px 2px;
     align-items: start;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 680px) {
     .craft-upper-split {
         grid-template-columns: 1fr;
     }
@@ -3231,8 +3232,8 @@ body.in-menu #btn-pause {
 .craft-blueprints-panel {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 11px 13px;
+    gap: 8px;
+    padding: 10px 12px;
     background: rgba(5, 11, 22, 0.78);
     border: 1px solid rgba(0, 240, 255, 0.26);
     border-radius: 12px;
@@ -3257,8 +3258,8 @@ body.in-menu #btn-pause {
 .craft-grid-8x6 {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
-    gap: 5px;
-    padding: 6px;
+    gap: 4px;
+    padding: 5px;
     background: rgba(2, 6, 14, 0.85);
     border: 1px solid rgba(0, 240, 255, 0.2);
     border-radius: 10px;
@@ -3269,12 +3270,12 @@ body.in-menu #btn-pause {
     display: flex;
     align-items: center;
     justify-content: center;
-    aspect-ratio: 1 / 1;
-    min-height: 44px;
-    padding: 4px;
+    height: clamp(32px, 4.7vh, 52px);
+    min-height: 32px;
+    padding: 3px;
     background: rgba(8, 17, 34, 0.82);
     border: 1px solid rgba(0, 240, 255, 0.22);
-    border-radius: 8px;
+    border-radius: 7px;
     cursor: default;
     user-select: none;
     touch-action: none;
@@ -3329,8 +3330,8 @@ body.in-menu #btn-pause {
 }
 
 .craft-cell-icon {
-    width: 24px;
-    height: 24px;
+    width: clamp(18px, 2.5vh, 24px);
+    height: clamp(18px, 2.5vh, 24px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3344,8 +3345,8 @@ body.in-menu #btn-pause {
 }
 
 .craft-cell-ghost-icon {
-    width: 22px;
-    height: 22px;
+    width: clamp(16px, 2.3vh, 22px);
+    height: clamp(16px, 2.3vh, 22px);
     opacity: 0.36;
     display: flex;
     align-items: center;
@@ -3443,15 +3444,15 @@ body.in-menu #btn-pause {
 .bp-machine-btn {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 7px;
-    min-height: 34px;
+    gap: 5px;
+    padding: 4px 7px;
+    min-height: 30px;
     background: rgba(0, 240, 255, 0.04);
     border: 1px solid rgba(0, 240, 255, 0.22);
     border-radius: 7px;
     color: #cde8ff;
     font-family: var(--font-display);
-    font-size: 0.58rem;
+    font-size: 0.56rem;
     font-weight: 700;
     cursor: pointer;
     text-align: left;
@@ -3459,8 +3460,8 @@ body.in-menu #btn-pause {
 }
 
 .bp-machine-btn svg {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
     color: var(--cyan);
 }
@@ -3487,8 +3488,8 @@ body.in-menu #btn-pause {
 .bp-detail-card {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 10px 12px;
+    gap: 7px;
+    padding: 9px 11px;
     background: rgba(2, 6, 14, 0.72);
     border: 1px solid rgba(0, 240, 255, 0.2);
     border-radius: 10px;
@@ -3504,7 +3505,7 @@ body.in-menu #btn-pause {
 
 .bp-detail-meta {
     font-family: var(--font-display);
-    font-size: 0.64rem;
+    font-size: 0.62rem;
     color: #9db7cd;
     font-variant-numeric: tabular-nums;
 }
@@ -3512,7 +3513,7 @@ body.in-menu #btn-pause {
 .bp-preview-wrap {
     display: flex;
     justify-content: center;
-    padding: 6px;
+    padding: 5px;
     background: rgba(5, 11, 22, 0.85);
     border: 1px solid rgba(0, 240, 255, 0.16);
     border-radius: 8px;
@@ -3524,8 +3525,9 @@ body.in-menu #btn-pause {
 }
 
 .bp-preview-cell {
-    width: 24px;
-    height: 24px;
+    position: relative;
+    width: 22px;
+    height: 22px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3540,9 +3542,22 @@ body.in-menu #btn-pause {
 }
 
 .bp-preview-cell svg {
-    width: 17px;
-    height: 17px;
+    width: 15px;
+    height: 15px;
     display: block;
+}
+
+.bp-preview-qty {
+    position: absolute;
+    right: 1px;
+    bottom: 0;
+    font-family: var(--font-display);
+    font-size: 0.46rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+    font-variant-numeric: tabular-nums;
 }
 
 .bp-ingredients-list {
@@ -3560,18 +3575,23 @@ body.in-menu #btn-pause {
     border: 1px solid rgba(0, 240, 255, 0.18);
     border-radius: 6px;
     font-family: var(--font-display);
-    font-size: 0.6rem;
+    font-size: 0.58rem;
     color: #cde8ff;
     font-variant-numeric: tabular-nums;
 }
 
 .bp-ing-item.is-enough {
-    border-color: rgba(125, 255, 90, 0.45);
+    border-color: rgba(125, 255, 90, 0.52);
+    color: #e6ffe0;
+}
+
+.bp-ing-item.is-short {
+    border-color: rgba(255, 140, 82, 0.35);
 }
 
 .bp-ing-item svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
     flex-shrink: 0;
 }
 

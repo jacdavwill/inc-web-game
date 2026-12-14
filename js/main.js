@@ -3676,6 +3676,18 @@ function updateFactoryLiveUI() {
         }
     }
 
+    for (const ingEl of els.factoryBody.querySelectorAll('[data-live-bp-ing]')) {
+        const [sysId, stageId] = (ingEl.dataset.liveBpIng || '').split(':');
+        const reqQty = Number(ingEl.dataset.liveBpNeed || 0);
+        if (!sysId || !stageId || !reqQty) continue;
+        const have = countOwnedAndPlacedForItem(f, sysId, stageId);
+        const enough = have >= reqQty;
+        ingEl.classList.toggle('is-enough', enough);
+        ingEl.classList.toggle('is-short', !enough);
+        const countSpan = ingEl.querySelector('strong');
+        if (countSpan) countSpan.textContent = `${formatCompactCount(have)} / ${formatCompactCount(reqQty)}`;
+    }
+
     for (const sys of STAR_SYSTEMS) {
         for (const sh of COMPONENT_SHAPES) {
             const k = componentKey(sh.id, sys.id);
@@ -3900,6 +3912,7 @@ function renderFactoryWorkbenchTab() {
                 previewCellsHtml.push(`
                     <div class="bp-preview-cell is-filled" style="--cell-color:${color};" title="${label}">
                         ${materialStageSvg(cell.stageId, iconColor)}
+                        ${cell.qty > 1 ? `<span class="bp-preview-qty">${formatCompactCount(cell.qty)}</span>` : ''}
                     </div>
                 `);
             }
@@ -3913,7 +3926,7 @@ function renderFactoryWorkbenchTab() {
         const have = countOwnedAndPlacedForItem(f, ing.systemId, ing.stageId);
         const enough = have >= ing.qty;
         return `
-            <span class="bp-ing-item ${enough ? 'is-enough' : 'is-short'}">
+            <span class="bp-ing-item ${enough ? 'is-enough' : 'is-short'}" data-live-bp-ing="${ing.systemId}:${ing.stageId}" data-live-bp-need="${ing.qty}">
                 ${materialStageSvg(ing.stageId, iconColor)}
                 <span>${sys ? sys.colorName : ''} ${stageLabel(ing.stageId)}</span>
                 <strong>${formatCompactCount(have)} / ${formatCompactCount(ing.qty)}</strong>
@@ -3959,7 +3972,7 @@ function renderFactoryWorkbenchTab() {
                         <button type="button" id="btn-bp-paste-ghost" class="tower-action-btn factory-mini-btn">Paste Ghost</button>
                     </div>
                     <div class="bp-preview-wrap">
-                        <div class="bp-preview-grid" style="grid-template-columns: repeat(${bp.cols}, 24px);">
+                        <div class="bp-preview-grid" style="grid-template-columns: repeat(${bp.cols}, 22px);">
                             ${previewCellsHtml.join('')}
                         </div>
                     </div>
@@ -4120,14 +4133,13 @@ function renderFactoryComponentsTab() {
         for (const sh of COMPONENT_SHAPES) {
             const def = getComponentDef(sh.id, sys.id);
             const have = f.components[def.key] || 0;
-            const statParts = [];
-            if (def.stats.damage) statParts.push(`DMG +${def.stats.damage}`);
-            if (def.stats.rate) statParts.push(`RATE +${def.stats.rate}`);
-            if (def.stats.pierce) statParts.push(`PRC +${def.stats.pierce}`);
-            if (def.stats.area) statParts.push(`AREA +${def.stats.area}`);
-            if (def.stats.control) statParts.push(`CTRL +${def.stats.control}`);
             const textColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
             const machine = FACTORY_MACHINES.find(m => m.outputShape === sh.id);
+            const bpRoleText = sh.id === 'triangle'
+                ? 'Core frame part for mid & high-tier Machine Blueprints'
+                : (sh.id === 'square'
+                    ? 'Structural hull module for advanced Machine Blueprints'
+                    : 'Apex lattice core for Hexagon Welder & high-tier machines');
 
             cards.push(`
                 <div class="comp-card" style="border-color:${hexToRgba(sys.color, unlocked ? 0.36 : 0.16)};">
@@ -4140,9 +4152,9 @@ function renderFactoryComponentsTab() {
                             </div>
                         </div>
                     </div>
-                    <div class="shop-stat">${statParts.join(' · ')}</div>
+                    <div class="shop-stat">${bpRoleText}</div>
                     <div class="shop-desc">${sh.recipeText} · ${sys.metalName}</div>
-                    <div class="shop-desc">${unlocked ? `Forged manually in ${machine ? machine.name : 'Shapes & Welding'}` : `Unlock ${sys.name} ore in Star Mine`}</div>
+                    <div class="shop-desc">${unlocked ? `Stored in Inventory · Craft via ${machine ? machine.name : 'Shapes & Welding'}` : `Unlock ${sys.name} ore in Star Mine`}</div>
                 </div>
             `);
         }
@@ -4151,8 +4163,8 @@ function renderFactoryComponentsTab() {
     els.factoryBody.innerHTML = `
         <section class="factory-section">
             <div class="towers-section-header">
-                <h3 class="towers-section-title">18 COMPUTED COMPONENTS (6 METALS × 3 SHAPES)</h3>
-                <span class="shop-lvl">Uncapped Storage · Craft via Machines 10–12</span>
+                <h3 class="towers-section-title">18 CRAFTED COMPONENTS (6 METALS × 3 SHAPES)</h3>
+                <span class="shop-lvl">Stored in Inventory · Used in 8×6 Machine Blueprints</span>
             </div>
             <div class="comp-grid">${cards.join('')}</div>
         </section>
