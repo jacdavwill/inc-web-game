@@ -2672,6 +2672,8 @@ function closeMine() {
 
 // ---------- Plasma Factory Hub ----------
 let activeFactoryTab = 'machines';
+let inventoryFilter = 'all';
+let inventorySort = 'slot';
 let activeCraftMachineId = 'crusher';
 let factorySaveClock = 0;
 let factoryUiClock = 0;
@@ -2870,15 +2872,22 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         workbenchState.tooltipEl = tip;
     }
     const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
+    const slotInfo = inventorySlotInfo(slot);
+    const titleText = slot.stageId === 'raw' && slot.oreId
+        ? `${slotInfo.name}${slotInfo.tier ? ` · Tier ${slotInfo.tier}` : ''}`
+        : `${sys.metalName} · ${stageLabel(slot.stageId)}`;
     tip.style.borderColor = hexToRgba(sys.color, 0.65);
     tip.innerHTML = `
         <span class="wb-tooltip-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
         <div class="wb-tooltip-body">
-            <div class="wb-tooltip-title" style="color:${iconColor};">${sys.metalName} · ${stageLabel(slot.stageId)}</div>
+            <div class="wb-tooltip-title" style="color:${iconColor};">${titleText}</div>
             <div class="wb-tooltip-meta">Count: ${slot.qty.toLocaleString()}</div>
             <div class="wb-tooltip-target">${STAGE_ACCEPTOR_NAMES[slot.stageId] || 'Workbench material'}</div>
         </div>
     `;
+    if (slot.stageId === 'raw' && slot.oreId) {
+        tip.style.borderColor = hexToRgba(slotInfo.color, 0.65);
+    }
     positionTooltipElement(tip, anchorEl);
 }
 
@@ -3477,37 +3486,121 @@ function closeMachineInfo() {
 function workbenchSlotsSignature(factory) {
     const slots = factory?.workbenchSlots || [];
     const overflowLen = Array.isArray(factory?.workbenchOverflow) ? factory.workbenchOverflow.length : 0;
-    return `${slots.map(s => (s ? `${s.systemId}:${s.stageId}` : '_')).join('|')}#${overflowLen}`;
+    return `${slots.map(s => (s ? `${s.systemId}:${s.stageId}:${s.oreId || ''}` : '_')).join('|')}#${overflowLen}`;
+}
+
+const INVENTORY_COMPONENT_STAGES = new Set(['triangle', 'square', 'hexagon']);
+
+function inventorySlotInfo(slot) {
+    if (slot.stageId === 'raw' && slot.oreId) {
+        const ore = findOre(slot.oreId);
+        if (ore) {
+            return {
+                name: ore.name,
+                sub: 'Raw Ore',
+                color: ore.color,
+                iconColor: ore.color,
+                glow: hexToRgba(ore.color, 0.35),
+                tier: Number.isFinite(slot.tier) ? slot.tier : ore.tier
+            };
+        }
+    }
+    const sys = findSystem(slot.systemId);
+    const color = sys ? sys.color : '#00f0ff';
+    return {
+        name: sys ? sys.metalName : 'Material',
+        sub: stageLabel(slot.stageId),
+        color,
+        iconColor: sys && sys.id === 'black' ? '#d8b4fe' : color,
+        glow: sys ? sys.glow : 'rgba(0, 240, 255, 0.35)',
+        tier: slot.stageId === 'raw' && Number.isFinite(slot.tier) ? slot.tier : null
+    };
+}
+
+function inventoryMatchesFilter(slot) {
+    if (inventoryFilter === 'all') return true;
+    if (inventoryFilter === 'ore') return slot.stageId === 'raw';
+    if (inventoryFilter === 'components') return INVENTORY_COMPONENT_STAGES.has(slot.stageId);
+    if (inventoryFilter === 'refined') {
+        return slot.stageId !== 'raw' && !INVENTORY_COMPONENT_STAGES.has(slot.stageId);
+    }
+    if (inventoryFilter.startsWith('tier:')) {
+        const want = Number(inventoryFilter.slice(5));
+        return slot.stageId === 'raw' && Number(slot.tier) === want;
+    }
+    return true;
 }
 
 function buildInventorySlotsMarkup(f) {
     const totalSlots = workbenchSlotCount(f);
     const slots = f.workbenchSlots || [];
-    let occupiedCount = 0;
-    const slotsHtml = [];
+    const occupied = [];
     for (let i = 0; i < totalSlots; i++) {
         const slot = slots[i];
-        if (slot && slot.qty > 0) {
-            occupiedCount += 1;
-            const sys = findSystem(slot.systemId);
-            const color = sys ? sys.color : '#00f0ff';
-            const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
-            const glow = sys ? sys.glow : 'rgba(0, 240, 255, 0.35)';
-            const aria = `${sys ? sys.metalName : ''} ${stageLabel(slot.stageId)}, ${slot.qty}`;
-            slotsHtml.push(`
-                <button type="button" class="workbench-slot"
-                    data-wb-slot="${i}"
-                    aria-label="${aria}"
-                    style="--wb-color:${color};--wb-glow:${glow};">
-                    <span class="workbench-slot-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
-                    <span class="workbench-slot-qty" data-live-wb-qty>${formatCompactCount(slot.qty)}</span>
-                </button>
-            `);
-        } else {
-            slotsHtml.push(`
-                <div class="workbench-slot is-empty" data-wb-slot="${i}" aria-label="Empty inventory slot ${i + 1}"></div>
-            `);
+        if (slot && slot.qty > 0) occupied.push({ slot, idx: i });
+    }
+    const occupiedCount = occupied.length;
+
+    const slotButtonHtml = (slot, idx) => {
+        const info = inventorySlotInfo(slot);
+        const tierBadge = info.tier
+            ? `<span class="workbench-tier-badge" title="Tier ${info.tier}">T${info.tier}</span>`
+            : '';
+        const aria = `${info.name} ${info.sub}, ${slot.qty}${info.tier ? `, tier ${info.tier}` : ''}`;
+        return `
+            <button type="button" class="workbench-slot"
+                data-wb-slot="${idx}"
+                aria-label="${aria}"
+                title="${info.name} · ${info.sub}${info.tier ? ` · T${info.tier}` : ''} — ${slot.qty}"
+                style="--wb-color:${info.color};--wb-glow:${info.glow};">
+                <span class="workbench-slot-tier">${tierBadge}</span>
+                <span class="workbench-slot-icon">${materialStageSvg(slot.stageId, info.iconColor)}</span>
+                <span class="workbench-slot-qty" data-live-wb-qty>${formatCompactCount(slot.qty)}</span>
+            </button>
+        `;
+    };
+
+    const emptyHtml = (idx) => {
+        if (Number.isInteger(idx) && idx >= 0) {
+            return `<div class="workbench-slot is-empty" data-wb-slot="${idx}" aria-label="Empty inventory slot ${idx + 1}"></div>`;
         }
+        return '<div class="workbench-slot is-empty" aria-hidden="true"></div>';
+    };
+
+    // Filtered views hide non-matching stacks; the underlying slot indices stay intact.
+    if (inventoryFilter !== 'all') {
+        const shown = occupied.filter(e => inventoryMatchesFilter(e.slot));
+        shown.sort((a, b) => {
+            if (inventorySort === 'tier-asc') return (Number(a.slot.tier) || 0) - (Number(b.slot.tier) || 0);
+            if (inventorySort === 'tier-desc') return (Number(b.slot.tier) || 0) - (Number(a.slot.tier) || 0);
+            if (inventorySort === 'qty') return b.slot.qty - a.slot.qty;
+            if (inventorySort === 'name') return inventorySlotInfo(a.slot).name.localeCompare(inventorySlotInfo(b.slot).name);
+            return a.idx - b.idx;
+        });
+        const rows = shown.map(e => slotButtonHtml(e.slot, e.idx));
+        return {
+            slotsHtml: rows.join('') || '<div class="workbench-empty-filter">No stacks match this filter.</div>',
+            occupiedCount,
+            totalSlots
+        };
+    }
+
+    // Unfiltered: preserve classic positional grid (occupied + empty placeholders).
+    const sorted = occupied.slice();
+    if (inventorySort === 'tier-asc') sorted.sort((a, b) => (Number(a.slot.tier) || 0) - (Number(b.slot.tier) || 0));
+    else if (inventorySort === 'tier-desc') sorted.sort((a, b) => (Number(b.slot.tier) || 0) - (Number(a.slot.tier) || 0));
+    else if (inventorySort === 'qty') sorted.sort((a, b) => b.slot.qty - a.slot.qty);
+    else if (inventorySort === 'name') sorted.sort((a, b) => inventorySlotInfo(a.slot).name.localeCompare(inventorySlotInfo(b.slot).name));
+
+    const slotsHtml = [];
+    if (inventorySort === 'slot') {
+        for (let i = 0; i < totalSlots; i++) {
+            const slot = slots[i];
+            slotsHtml.push(slot && slot.qty > 0 ? slotButtonHtml(slot, i) : emptyHtml(i));
+        }
+    } else {
+        for (const e of sorted) slotsHtml.push(slotButtonHtml(e.slot, e.idx));
+        for (let i = sorted.length; i < totalSlots; i++) slotsHtml.push(emptyHtml(-1 - i));
     }
     return { slotsHtml: slotsHtml.join(''), occupiedCount, totalSlots };
 }
@@ -3517,6 +3610,7 @@ function renderInventoryDockHtml(f) {
     const overflowCount = Array.isArray(f.workbenchOverflow) ? f.workbenchOverflow.length : 0;
     const slotUpCost = workbenchSlotUpgradeCost(f.wbSlotLevel || 0);
     const hintInfo = getWorkbenchHintText();
+    const tierOptions = ORE_TIERS.map(o => `<option value="tier:${o.tier}" ${inventoryFilter === `tier:${o.tier}` ? 'selected' : ''}>T${o.tier} · ${o.name}</option>`).join('');
 
     return `
         <section class="workbench-dock" aria-label="Forge Inventory" data-wb-sig="${workbenchSlotsSignature(f)}">
@@ -3527,6 +3621,20 @@ function renderInventoryDockHtml(f) {
                     <span class="workbench-hint ${hintInfo.cls}" data-wb-hint>${hintInfo.text}</span>
                 </div>
                 <div class="workbench-controls">
+                    <select class="workbench-select" data-inv-filter aria-label="Filter inventory">
+                        <option value="all" ${inventoryFilter === 'all' ? 'selected' : ''}>All Items</option>
+                        <option value="ore" ${inventoryFilter === 'ore' ? 'selected' : ''}>Raw Ores</option>
+                        <option value="refined" ${inventoryFilter === 'refined' ? 'selected' : ''}>Refined</option>
+                        <option value="components" ${inventoryFilter === 'components' ? 'selected' : ''}>Components</option>
+                        ${tierOptions}
+                    </select>
+                    <select class="workbench-select" data-inv-sort aria-label="Sort inventory">
+                        <option value="slot" ${inventorySort === 'slot' ? 'selected' : ''}>Slot Order</option>
+                        <option value="tier-asc" ${inventorySort === 'tier-asc' ? 'selected' : ''}>Tier ↑</option>
+                        <option value="tier-desc" ${inventorySort === 'tier-desc' ? 'selected' : ''}>Tier ↓</option>
+                        <option value="qty" ${inventorySort === 'qty' ? 'selected' : ''}>Quantity</option>
+                        <option value="name" ${inventorySort === 'name' ? 'selected' : ''}>Name</option>
+                    </select>
                     <button type="button" id="btn-wb-slots-up" class="tower-action-btn factory-mini-btn" ${!Number.isFinite(slotUpCost) || meta.cores < slotUpCost ? 'disabled' : ''}>
                         +4 Slots · ◈ ${slotUpCost.toLocaleString()}
                     </button>
@@ -3599,6 +3707,24 @@ function bindInventoryDockControls() {
             saveMeta();
             refreshCores();
             refreshInventoryDock();
+        });
+    }
+    const filterSel = els.factoryBody?.querySelector('[data-inv-filter]');
+    if (filterSel) {
+        filterSel.addEventListener('change', () => {
+            inventoryFilter = filterSel.value || 'all';
+            workbenchState.selectedSlot = null;
+            refreshInventoryDock();
+            applyWorkbenchSelectionHighlights();
+        });
+    }
+    const sortSel = els.factoryBody?.querySelector('[data-inv-sort]');
+    if (sortSel) {
+        sortSel.addEventListener('change', () => {
+            inventorySort = sortSel.value || 'slot';
+            workbenchState.selectedSlot = null;
+            refreshInventoryDock();
+            applyWorkbenchSelectionHighlights();
         });
     }
     bindInventorySlotTiles();
@@ -6271,7 +6397,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.2';
+    const version = 'v2.2.3';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
