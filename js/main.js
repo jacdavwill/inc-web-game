@@ -144,6 +144,8 @@ const els = {
     btnGalaxyZoomIn: document.getElementById('btn-galaxy-zoom-in'),
     mineTabs: Array.from(document.querySelectorAll('[data-mine-tab]')),
     mineSidebarBody: document.getElementById('mine-sidebar-body'),
+    mineFilterFamily: document.getElementById('mine-filter-family'),
+    mineSortBy: document.getElementById('mine-sort-by'),
     btnSettings: document.getElementById('btn-settings'),
     settingsOverlay: document.getElementById('settings-overlay'),
     btnSettingsBack: document.getElementById('btn-settings-back'),
@@ -2439,7 +2441,28 @@ function renderMineSidebar() {
     }
 
     if (activeMineTab === 'ores') {
-        const rows = ORE_TIERS.map((ore) => {
+        // Get filter and sort values
+        const filterFamily = els.mineFilterFamily?.value || 'all';
+        const sortBy = els.mineSortBy?.value || 'tier-asc';
+
+        // Filter by family
+        let filteredOres = ORE_TIERS;
+        if (filterFamily !== 'all') {
+            filteredOres = ORE_TIERS.filter(o => o.family === filterFamily);
+        }
+
+        // Sort
+        let sortedOres = [...filteredOres];
+        if (sortBy === 'tier-asc') {
+            sortedOres.sort((a, b) => a.tier - b.tier);
+        } else if (sortBy === 'tier-desc') {
+            sortedOres.sort((a, b) => b.tier - a.tier);
+        } else if (sortBy === 'name') {
+            sortedOres.sort((a, b) => a.name.localeCompare(b.name));
+        }
+
+        // Render
+        const rows = sortedOres.map((ore) => {
             const sys = findSystem(ore.family);
             const stock = Math.floor(f.ores[ore.id] || 0);
             return `
