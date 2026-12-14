@@ -288,6 +288,7 @@ export const COMPONENT_SHAPES = [
 ];
 
 // 12 Perfect-Tower-inspired machines grouped into 4 manufacturing stages.
+// Each machine inherits the ore family color of its tier (1-12).
 export const FACTORY_MACHINES = [
     // Group 1: Refining
     {
@@ -295,6 +296,7 @@ export const FACTORY_MACHINES = [
         name: 'Ore Crusher',
         group: 'Refining',
         stage: 'Machine 1',
+        tier: 1,
         recipe: '2 Raw Ore → 2 Crushed Ore',
         simpleDesc: 'Crushes raw ore',
         desc: 'Pulverizes mined stellar ore into uniform crushed metal.',
@@ -309,6 +311,7 @@ export const FACTORY_MACHINES = [
         name: 'Blast Smelter',
         group: 'Refining',
         stage: 'Machine 2',
+        tier: 2,
         recipe: '2 Crushed Ore → 1 Ingot',
         simpleDesc: 'Smelts into ingots',
         desc: 'Smelts crushed metal into refined glowing ingots.',
@@ -323,6 +326,7 @@ export const FACTORY_MACHINES = [
         name: 'Alloy Refiner',
         group: 'Refining',
         stage: 'Machine 3',
+        tier: 3,
         recipe: '2 Ingots → 1 Pure Alloy',
         simpleDesc: 'Refines pure alloy',
         desc: 'Purifies ingots into high-density plasma alloy.',
@@ -338,6 +342,7 @@ export const FACTORY_MACHINES = [
         name: 'Rolling Mill',
         group: 'Forming',
         stage: 'Machine 4',
+        tier: 4,
         recipe: '1 Ingot → 2 Metal Sheets',
         simpleDesc: 'Rolls thin sheets',
         desc: 'Rolls solid ingots through plasma rollers into thin sheets.',
@@ -352,6 +357,7 @@ export const FACTORY_MACHINES = [
         name: 'Hydraulic Presser',
         group: 'Forming',
         stage: 'Machine 5',
+        tier: 5,
         recipe: '2 Metal Sheets → 1 Dense Plate',
         simpleDesc: 'Presses dense plates',
         desc: 'Presses layered metal sheets into reinforced dense plates.',
@@ -366,6 +372,7 @@ export const FACTORY_MACHINES = [
         name: 'Wire & Rod Mill',
         group: 'Forming',
         stage: 'Machine 6',
+        tier: 6,
         recipe: '1 Ingot → 2 Conductive Rods',
         simpleDesc: 'Extrudes metal rods',
         desc: 'Extrudes ingots into conductive framing rods and struts.',
@@ -381,6 +388,7 @@ export const FACTORY_MACHINES = [
         name: 'Laser Cutter',
         group: 'Cutting & Edges',
         stage: 'Machine 7',
+        tier: 7,
         recipe: '1 Dense Plate → 2 Cut Blanks',
         simpleDesc: 'Cuts metal blanks',
         desc: 'Slices dense plates into precision geometric blanks.',
@@ -395,6 +403,7 @@ export const FACTORY_MACHINES = [
         name: 'Edge Shaper',
         group: 'Cutting & Edges',
         stage: 'Machine 8',
+        tier: 8,
         recipe: '1 Cut Blank + 1 Rod → 2 Edges',
         simpleDesc: 'Shapes metal edges',
         desc: 'Bevels blanks and bonds rods into energized geometric edges.',
@@ -409,6 +418,7 @@ export const FACTORY_MACHINES = [
         name: 'Core Press',
         group: 'Cutting & Edges',
         stage: 'Machine 9',
+        tier: 9,
         recipe: '1 Pure Alloy → 2 Frame Cores',
         simpleDesc: 'Stamps frame cores',
         desc: 'Stamps pure alloy into miniature containment cores.',
@@ -424,6 +434,7 @@ export const FACTORY_MACHINES = [
         name: 'Triangle Forge',
         group: 'Shapes & Welding',
         stage: 'Machine 10',
+        tier: 10,
         recipe: '2 Edges + 1 Frame Core → 1 Triangle ▲',
         simpleDesc: 'Forges ▲ Triangles',
         desc: 'Assembles sharp piercing Triangle projectile components.',
@@ -438,6 +449,7 @@ export const FACTORY_MACHINES = [
         name: 'Square Press',
         group: 'Shapes & Welding',
         stage: 'Machine 11',
+        tier: 11,
         recipe: '2 Dense Plates + 2 Edges → 1 Square ■',
         simpleDesc: 'Presses ■ Squares',
         desc: 'Locks dense plates and edges into stabilized Square components.',
@@ -452,6 +464,7 @@ export const FACTORY_MACHINES = [
         name: 'Hexagon Welder',
         group: 'Shapes & Welding',
         stage: 'Machine 12',
+        tier: 12,
         recipe: '2 Edges + 1 Core + 1 Alloy → 1 Hexagon ⬡',
         simpleDesc: 'Welds ⬡ Hexagons',
         desc: 'Plasma-welds edges, alloy, and core into area Hexagon modules.',
@@ -463,7 +476,34 @@ export const FACTORY_MACHINES = [
     }
 ];
 
-// Role legend for Machine Blueprints (up to 8x6 grid).
+// Role legend for Machine Blueprints
+
+export const TIER_COLORS = [
+    { tier: 1,  color: '#ff5252', family: 'red' },
+    { tier: 2,  color: '#ff7a59', family: 'red' },
+    { tier: 3,  color: '#3898ff', family: 'blue' },
+    { tier: 4,  color: '#5ce1e6', family: 'blue' },
+    { tier: 5,  color: '#ffe14d', family: 'yellow' },
+    { tier: 6,  color: '#ffb830', family: 'yellow' },
+    { tier: 7,  color: '#eaf9ff', family: 'white' },
+    { tier: 8,  color: '#9be7ff', family: 'white' },
+    { tier: 9,  color: '#c084fc', family: 'purple' },
+    { tier: 10, color: '#9333ea', family: 'purple' },
+    { tier: 11, color: '#a855f7', family: 'black' },
+    { tier: 12, color: '#e879f9', family: 'black' }
+];
+
+export function getTierColor(tier) {
+    const entry = TIER_COLORS.find(e => e.tier === tier);
+    return entry ? entry.color : '#7f7f7f';
+}
+
+export function getTierFamily(tier) {
+    const entry = TIER_COLORS.find(e => e.tier === tier);
+    return entry ? entry.family : 'white';
+}
+
+ (up to 8x6 grid).
 // Lowercase codes use primary metal; uppercase T/S/H or accent-marked stages scale up with machine tier.
 const BLUEPRINT_ROLE_MAP = {
     o: { stageId: 'raw', accent: false },

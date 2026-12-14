@@ -3206,7 +3206,6 @@ body.in-menu #btn-pause {
     font-family: var(--font-display);
     font-size: 0.6rem;
     font-weight: 700;
-    color: var(--yellow);
     margin-left: 4px;
     font-variant-numeric: tabular-nums;
 }
@@ -3475,7 +3474,6 @@ body.in-menu #btn-pause {
 }
 
 .bp-machine-btn-tier {
-    color: var(--yellow);
     font-variant-numeric: tabular-nums;
 }
 

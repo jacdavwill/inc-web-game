@@ -3728,7 +3728,7 @@ function renderFactoryMachinesTab() {
                     <div class="machine-card-top">
                         <span class="machine-icon-box">${machineIconSvg(m.id)}</span>
                         <div class="machine-title-col">
-                            <div class="machine-name">${m.name}<span class="machine-tier-badge" data-live-mtier="${m.id}">T${tier}</span></div>
+                            <div class="machine-name">${m.name}<span class="machine-tier-badge" data-live-mtier="${m.id}" style="color: ${getTierColor(tier)}">T${tier}</span></div>
                             <div class="machine-simple-desc">${m.simpleDesc}</div>
                         </div>
                         <button type="button" class="machine-info-btn" data-machine-info="${m.id}" aria-label="Recipes and details for ${m.name}" title="Recipes &amp; Info">i</button>
@@ -3886,7 +3886,7 @@ function renderFactoryWorkbenchTab() {
             <button type="button" class="bp-machine-btn ${active ? 'active' : ''}" data-bp-select-machine="${m.id}">
                 ${machineIconSvg(m.id)}
                 <span class="bp-machine-btn-name">${m.name}</span>
-                <span class="bp-machine-btn-tier">T${tier}</span>
+                <span class="bp-machine-btn-tier" style="color: ${getTierColor(tier)}">T${tier}</span>
             </button>
         `;
     }).join('');
