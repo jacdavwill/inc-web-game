@@ -1,32 +1,32 @@
 // ==========================================================================
-// PLASMA FACTORY — Data tables, machine simulation, blueprints & magazine
+// 50-PLANET GALAXY MINE & 12-MACHINE PLASMA FACTORY
+// 12 Ore Tiers, 50 Spiral Planets with Mothership Shuttles,
+// 12-Machine Pipeline, 18 Components, Blueprints & Wall Magazine Simulation
 // ==========================================================================
 
 export const FACTORY_CONFIG = {
-    diminishingExponent: 0.8,
+    diminishingExponent: 0.72,
     homeStarTier: 1,
-    maxMachineTier: 10,
-    maxFactoryTier: 5,
     baseMagazineCap: 40,
-    magazineCapStep: 25,
+    baseWorkbenchSlots: 20,
     roundsPerAssembly: 6,
-    adjacentHexBonus: 0.15,
-    rawHarvestBasePerSec: 2.2
+    planetBufferMin: 40,
+    planetBufferCargoMult: 8
 };
 
-// Six outer star systems arranged in a hexagon around Home (index 0..5).
+// Six outer star color families used by the 12-Machine Factory, Components & Blueprints.
 export const STAR_SYSTEMS = [
     {
         id: 'red',
         name: 'Red Dwarf',
         colorName: 'Red',
+        metalName: 'Crimson Iron',
         color: '#ff4252',
         glow: 'rgba(255, 66, 82, 0.55)',
         boostedStat: 'damage',
         bonus: 1,
         costMult: 1.0,
         unlockCost: 0,
-        harvestMult: 1.0,
         signature: 'burn',
         signatureName: 'Burn',
         signatureDesc: 'Ignites targets for burn damage over time.'
@@ -35,13 +35,13 @@ export const STAR_SYSTEMS = [
         id: 'blue',
         name: 'Blue Giant',
         colorName: 'Blue',
+        metalName: 'Cobalt Steel',
         color: '#3898ff',
         glow: 'rgba(56, 152, 255, 0.55)',
         boostedStat: 'damage',
         bonus: 3,
         costMult: 1.5,
         unlockCost: 40,
-        harvestMult: 0.9,
         signature: 'power',
         signatureName: 'Raw Power',
         signatureDesc: 'Amplifies direct hit impact damage.'
@@ -50,13 +50,13 @@ export const STAR_SYSTEMS = [
         id: 'yellow',
         name: 'Pulsar',
         colorName: 'Yellow',
+        metalName: 'Solar Brass',
         color: '#ffe14d',
         glow: 'rgba(255, 225, 77, 0.55)',
         boostedStat: 'rate',
         bonus: 2,
         costMult: 1.5,
         unlockCost: 65,
-        harvestMult: 0.9,
         signature: 'chain',
         signatureName: 'Chain Arc',
         signatureDesc: 'Chance on hit to arc lightning to nearby foes.'
@@ -65,13 +65,13 @@ export const STAR_SYSTEMS = [
         id: 'white',
         name: 'Neutron Star',
         colorName: 'White',
+        metalName: 'Neutron Silver',
         color: '#eaf9ff',
         glow: 'rgba(234, 249, 255, 0.55)',
         boostedStat: 'pierce',
         bonus: 2,
         costMult: 2.0,
         unlockCost: 110,
-        harvestMult: 0.8,
         signature: 'armorBreak',
         signatureName: 'Armor Break',
         signatureDesc: 'Shreds enemy shields and makes targets take extra damage.'
@@ -80,13 +80,13 @@ export const STAR_SYSTEMS = [
         id: 'purple',
         name: 'Nebula',
         colorName: 'Purple',
+        metalName: 'Aether Titanium',
         color: '#b86bff',
         glow: 'rgba(184, 107, 255, 0.55)',
         boostedStat: 'area',
         bonus: 2,
         costMult: 2.0,
         unlockCost: 160,
-        harvestMult: 0.8,
         signature: 'spread',
         signatureName: 'Spread',
         signatureDesc: 'Splits on hit into secondary plasma fragments.'
@@ -95,6 +95,7 @@ export const STAR_SYSTEMS = [
         id: 'black',
         name: 'Black Hole',
         colorName: 'Black',
+        metalName: 'Void Obsidian',
         color: '#a855f7',
         fillHex: '#120e1e',
         glow: 'rgba(168, 85, 247, 0.65)',
@@ -102,11 +103,155 @@ export const STAR_SYSTEMS = [
         bonus: 2,
         costMult: 3.0,
         unlockCost: 250,
-        harvestMult: 0.7,
         signature: 'gravity',
         signatureName: 'Slow & Pull',
         signatureDesc: 'Creates a gravity pulse that slows and pulls enemies inward.'
     }
+];
+
+// 12 Tiers of Ore mined across the 50 planets and ferried to the Mothership.
+// Each pair of ore tiers refines into one of the 6 Factory metal color families.
+export const ORE_TIERS = [
+    { tier: 1,  id: 'copper',      name: 'Crimson Copper',    family: 'red',    color: '#ff5252', refineRatio: 1.0 },
+    { tier: 2,  id: 'iron',        name: 'Ferrite Iron',      family: 'red',    color: '#ff7a59', refineRatio: 1.25 },
+    { tier: 3,  id: 'cobalt',      name: 'Cobalt Zinc',       family: 'blue',   color: '#3898ff', refineRatio: 1.5 },
+    { tier: 4,  id: 'silicon',     name: 'Cryo Silicon',      family: 'blue',   color: '#5ce1e6', refineRatio: 1.8 },
+    { tier: 5,  id: 'gold',        name: 'Solar Gold',        family: 'yellow', color: '#ffe14d', refineRatio: 2.1 },
+    { tier: 6,  id: 'aluminum',    name: 'Helios Aluminum',   family: 'yellow', color: '#ffb830', refineRatio: 2.5 },
+    { tier: 7,  id: 'silver',      name: 'Neutron Silver',    family: 'white',  color: '#eaf9ff', refineRatio: 3.0 },
+    { tier: 8,  id: 'diamond',     name: 'Crystal Diamond',   family: 'white',  color: '#9be7ff', refineRatio: 3.6 },
+    { tier: 9,  id: 'platinum',    name: 'Aether Platinum',   family: 'purple', color: '#c084fc', refineRatio: 4.3 },
+    { tier: 10, id: 'titanium',    name: 'Nebula Titanium',   family: 'purple', color: '#9333ea', refineRatio: 5.2 },
+    { tier: 11, id: 'iridium',     name: 'Void Iridium',      family: 'black',  color: '#a855f7', refineRatio: 6.4 },
+    { tier: 12, id: 'singularity', name: 'Singularity Ore',   family: 'black',  color: '#e879f9', refineRatio: 8.0 }
+];
+
+const PLANET_NAMES = [
+    'Emberis', 'Cinderfall', 'Pyra Prime', 'Ferron', 'Siltar',
+    'Cobaltia', 'Vespera', 'Glacius', 'Cryo-9', 'Azurite',
+    'Heliora', 'Solarix', 'Aurelia', 'Pyrite Belt', 'Corona IV',
+    'Alumina', 'Borealis', 'Argentum', 'Nivalis', 'Frostveil',
+    'Crystallis', 'Prismatis', 'Lumen Reach', 'Vega Minor', 'Astralis',
+    'Aetheris', 'Amethysta', 'Nebulon', 'Titania', 'Orchid Rift',
+    'Onyx Halo', 'Umbra VII', 'Duskreach', 'Kestrel IX', 'Erebus',
+    'Obsidia', 'Nox Drift', 'Vortex IV', 'Marrow Star', 'Hyperion',
+    'Iridis', 'Abyssal Gate', 'Zephyria', 'Halcyon', 'Chronos',
+    'Singulon', 'Eventide', 'Apex Terminus', 'Omega Drift', 'Heart of Void'
+];
+
+// Hand-tuned + smoothly stepped 1-3 ore profiles across all 50 planets.
+// Closer planets yield lower-tier ores with only small traces of the next tier.
+const PLANET_ORE_PROFILES = [
+    [[1, 100]],                             // 1
+    [[1, 85], [2, 15]],                     // 2
+    [[1, 60], [2, 40]],                     // 3
+    [[1, 35], [2, 55], [3, 10]],            // 4
+    [[2, 75], [3, 25]],                     // 5
+    [[2, 45], [3, 45], [4, 10]],            // 6
+    [[3, 75], [4, 25]],                     // 7
+    [[2, 20], [3, 55], [4, 25]],            // 8
+    [[3, 40], [4, 60]],                     // 9
+    [[3, 25], [4, 60], [5, 15]],            // 10
+    [[4, 70], [5, 30]],                     // 11
+    [[4, 40], [5, 50], [6, 10]],            // 12
+    [[5, 75], [6, 25]],                     // 13
+    [[4, 20], [5, 50], [6, 30]],            // 14
+    [[5, 35], [6, 65]],                     // 15
+    [[5, 20], [6, 65], [7, 15]],            // 16
+    [[6, 70], [7, 30]],                     // 17
+    [[6, 45], [7, 45], [8, 10]],            // 18
+    [[6, 25], [7, 55], [8, 20]],            // 19
+    [[7, 70], [8, 30]],                     // 20
+    [[7, 45], [8, 55]],                     // 21
+    [[7, 25], [8, 60], [9, 15]],            // 22
+    [[8, 75], [9, 25]],                     // 23
+    [[7, 20], [8, 50], [9, 30]],            // 24
+    [[8, 40], [9, 60]],                     // 25
+    [[8, 25], [9, 60], [10, 15]],           // 26
+    [[9, 75], [10, 25]],                    // 27
+    [[8, 15], [9, 55], [10, 30]],           // 28
+    [[9, 45], [10, 55]],                    // 29
+    [[9, 30], [10, 55], [11, 15]],          // 30
+    [[10, 75], [11, 25]],                   // 31
+    [[9, 20], [10, 50], [11, 30]],          // 32
+    [[10, 45], [11, 55]],                   // 33
+    [[10, 30], [11, 58], [12, 12]],         // 34
+    [[10, 20], [11, 60], [12, 20]],         // 35
+    [[11, 75], [12, 25]],                   // 36
+    [[10, 15], [11, 55], [12, 30]],         // 37
+    [[11, 65], [12, 35]],                   // 38
+    [[10, 15], [11, 45], [12, 40]],         // 39
+    [[11, 55], [12, 45]],                   // 40
+    [[10, 10], [11, 45], [12, 45]],         // 41
+    [[11, 50], [12, 50]],                   // 42
+    [[11, 42], [12, 58]],                   // 43
+    [[10, 10], [11, 35], [12, 55]],         // 44
+    [[11, 35], [12, 65]],                   // 45
+    [[11, 30], [12, 70]],                   // 46
+    [[11, 25], [12, 75]],                   // 47
+    [[11, 20], [12, 80]],                   // 48
+    [[11, 12], [12, 88]],                   // 49
+    [[12, 100]]                             // 50
+];
+
+export const GALAXY_PLANETS = PLANET_ORE_PROFILES.map((profile, idx) => {
+    const number = idx + 1;
+    const angle = idx * 2.3999632 + 0.35; // Golden-angle spiral outward from Mothership
+    const mapRadius = Math.round(88 + Math.pow(idx, 0.91) * 18.2);
+    const x = Math.round(Math.cos(angle) * mapRadius);
+    const y = Math.round(Math.sin(angle) * mapRadius);
+    const distanceAU = Number((1.0 + idx * 0.65).toFixed(1));
+
+    const ores = profile.map(([tier, weight]) => {
+        const ore = ORE_TIERS[tier - 1];
+        return {
+            id: ore.id,
+            tier: ore.tier,
+            name: ore.name,
+            family: ore.family,
+            color: ore.color,
+            weight
+        };
+    });
+
+    const unlockCost = number === 1
+        ? 0
+        : Math.round(75 * Math.pow(1.32, number - 2) + 35 * (number - 2));
+
+    const baseMineRate = Number((1.15 + idx * 0.34).toFixed(2));
+    const baseShipSpeed = Number((0.64 + idx * 0.11).toFixed(2));
+    const baseCargo = Math.round(8 + idx * 2.4);
+    const visualRadius = 8 + Math.min(7, Math.floor(idx / 7));
+
+    return {
+        id: `p${number}`,
+        number,
+        name: PLANET_NAMES[idx] || `Sector ${number}`,
+        x,
+        y,
+        mapRadius,
+        angle,
+        visualRadius,
+        distanceAU,
+        unlockCost,
+        baseMineRate,
+        baseShipSpeed,
+        baseCargo,
+        ores
+    };
+});
+
+export const MATERIAL_STAGES = [
+    { id: 'raw', label: 'Raw Ore' },
+    { id: 'crushed', label: 'Crushed' },
+    { id: 'ingot', label: 'Ingots' },
+    { id: 'alloy', label: 'Alloys' },
+    { id: 'sheet', label: 'Sheets' },
+    { id: 'plate', label: 'Plates' },
+    { id: 'rod', label: 'Rods' },
+    { id: 'blank', label: 'Blanks' },
+    { id: 'edge', label: 'Edges' },
+    { id: 'core', label: 'Cores' }
 ];
 
 export const COMPONENT_SHAPES = [
@@ -115,60 +260,188 @@ export const COMPONENT_SHAPES = [
         name: 'Triangle',
         symbol: '▲',
         stats: { damage: 2, rate: 0, pierce: 1, area: 0, control: 0 },
-        baseCost: 2
+        baseCost: 2,
+        recipeText: '2 Edges + 1 Frame Core'
     },
     {
         id: 'square',
         name: 'Square',
         symbol: '■',
         stats: { damage: 1, rate: 1, pierce: 0, area: 0, control: 1 },
-        baseCost: 3
+        baseCost: 3,
+        recipeText: '2 Dense Plates + 2 Edges'
     },
     {
         id: 'hexagon',
         name: 'Hexagon',
         symbol: '⬡',
         stats: { damage: 0, rate: 1, pierce: 0, area: 2, control: 0 },
-        baseCost: 4
+        baseCost: 4,
+        recipeText: '2 Edges + 1 Core + 1 Alloy'
     }
 ];
 
+// 12 Perfect-Tower-inspired machines grouped into 4 manufacturing stages.
 export const FACTORY_MACHINES = [
+    // Group 1: Refining
     {
-        id: 'collector',
-        name: 'Collector',
-        stage: 'Stage 1',
-        desc: 'Harvests raw stellar energy from all tapped outer star systems.',
-        baseTime: 1.0,
-        baseCost: 25,
-        costMult: 2.2
+        id: 'crusher',
+        name: 'Ore Crusher',
+        group: 'Refining',
+        stage: 'Machine 1',
+        recipe: '2 Raw Ore → 2 Crushed Ore',
+        desc: 'Pulverizes mined stellar ore into uniform crushed metal.',
+        baseTime: 0.95,
+        baseCost: 48,
+        costMult: 1.72,
+        inputs: { raw: 2 },
+        outputs: { crushed: 2 }
     },
     {
-        id: 'condenser',
-        name: 'Condenser',
-        stage: 'Stage 2',
-        desc: 'Refines 2 Raw Energy into 1 Plasma Gas.',
-        baseTime: 1.4,
-        baseCost: 35,
-        costMult: 2.2
-    },
-    {
-        id: 'compressor',
-        name: 'Compressor',
-        stage: 'Stage 3',
-        desc: 'Compresses 2 Plasma Gas into 1 Dense Plasma.',
-        baseTime: 1.8,
-        baseCost: 45,
-        costMult: 2.2
-    },
-    {
-        id: 'shaper',
-        name: 'Shaper',
-        stage: 'Stage 4',
-        desc: 'Forges Dense Plasma into geometric Triangle, Square, and Hexagon components.',
-        baseTime: 2.0,
+        id: 'smelter',
+        name: 'Blast Smelter',
+        group: 'Refining',
+        stage: 'Machine 2',
+        recipe: '2 Crushed Ore → 1 Ingot',
+        desc: 'Smelts crushed metal into refined glowing ingots.',
+        baseTime: 1.05,
         baseCost: 60,
-        costMult: 2.25
+        costMult: 1.74,
+        inputs: { crushed: 2 },
+        outputs: { ingot: 1 }
+    },
+    {
+        id: 'refiner',
+        name: 'Alloy Refiner',
+        group: 'Refining',
+        stage: 'Machine 3',
+        recipe: '2 Ingots → 1 Pure Alloy',
+        desc: 'Purifies ingots into high-density plasma alloy.',
+        baseTime: 1.25,
+        baseCost: 75,
+        costMult: 1.76,
+        inputs: { ingot: 2 },
+        outputs: { alloy: 1 }
+    },
+    // Group 2: Metal Forming
+    {
+        id: 'roller',
+        name: 'Rolling Mill',
+        group: 'Forming',
+        stage: 'Machine 4',
+        recipe: '1 Ingot → 2 Metal Sheets',
+        desc: 'Rolls solid ingots through plasma rollers into thin sheets.',
+        baseTime: 1.05,
+        baseCost: 64,
+        costMult: 1.74,
+        inputs: { ingot: 1 },
+        outputs: { sheet: 2 }
+    },
+    {
+        id: 'presser',
+        name: 'Hydraulic Presser',
+        group: 'Forming',
+        stage: 'Machine 5',
+        recipe: '2 Metal Sheets → 1 Dense Plate',
+        desc: 'Presses layered metal sheets into reinforced dense plates.',
+        baseTime: 1.2,
+        baseCost: 78,
+        costMult: 1.76,
+        inputs: { sheet: 2 },
+        outputs: { plate: 1 }
+    },
+    {
+        id: 'extruder',
+        name: 'Wire & Rod Mill',
+        group: 'Forming',
+        stage: 'Machine 6',
+        recipe: '1 Ingot → 2 Conductive Rods',
+        desc: 'Extrudes ingots into conductive framing rods and struts.',
+        baseTime: 1.05,
+        baseCost: 68,
+        costMult: 1.74,
+        inputs: { ingot: 1 },
+        outputs: { rod: 2 }
+    },
+    // Group 3: Cutting & Edge Creation
+    {
+        id: 'cutter',
+        name: 'Laser Cutter',
+        group: 'Cutting & Edges',
+        stage: 'Machine 7',
+        recipe: '1 Dense Plate → 2 Cut Blanks',
+        desc: 'Slices dense plates into precision geometric blanks.',
+        baseTime: 1.15,
+        baseCost: 85,
+        costMult: 1.78,
+        inputs: { plate: 1 },
+        outputs: { blank: 2 }
+    },
+    {
+        id: 'edger',
+        name: 'Edge Shaper',
+        group: 'Cutting & Edges',
+        stage: 'Machine 8',
+        recipe: '1 Cut Blank + 1 Rod → 2 Edges',
+        desc: 'Bevels blanks and bonds rods into energized geometric edges.',
+        baseTime: 1.25,
+        baseCost: 92,
+        costMult: 1.78,
+        inputs: { blank: 1, rod: 1 },
+        outputs: { edge: 2 }
+    },
+    {
+        id: 'stamper',
+        name: 'Core Press',
+        group: 'Cutting & Edges',
+        stage: 'Machine 9',
+        recipe: '1 Pure Alloy → 2 Frame Cores',
+        desc: 'Stamps pure alloy into miniature containment cores.',
+        baseTime: 1.2,
+        baseCost: 88,
+        costMult: 1.78,
+        inputs: { alloy: 1 },
+        outputs: { core: 2 }
+    },
+    // Group 4: Shape Assembly & Welding
+    {
+        id: 'triBuilder',
+        name: 'Triangle Forge',
+        group: 'Shapes & Welding',
+        stage: 'Machine 10',
+        recipe: '2 Edges + 1 Frame Core → 1 Triangle ▲',
+        desc: 'Assembles sharp piercing Triangle projectile components.',
+        baseTime: 1.35,
+        baseCost: 105,
+        costMult: 1.80,
+        inputs: { edge: 2, core: 1 },
+        outputShape: 'triangle'
+    },
+    {
+        id: 'sqBuilder',
+        name: 'Square Press',
+        group: 'Shapes & Welding',
+        stage: 'Machine 11',
+        recipe: '2 Dense Plates + 2 Edges → 1 Square ■',
+        desc: 'Locks dense plates and edges into stabilized Square components.',
+        baseTime: 1.5,
+        baseCost: 115,
+        costMult: 1.80,
+        inputs: { plate: 2, edge: 2 },
+        outputShape: 'square'
+    },
+    {
+        id: 'hexWelder',
+        name: 'Hexagon Welder',
+        group: 'Shapes & Welding',
+        stage: 'Machine 12',
+        recipe: '2 Edges + 1 Core + 1 Alloy → 1 Hexagon ⬡',
+        desc: 'Plasma-welds edges, alloy, and core into area Hexagon modules.',
+        baseTime: 1.65,
+        baseCost: 130,
+        costMult: 1.82,
+        inputs: { edge: 2, core: 1, alloy: 1 },
+        outputShape: 'hexagon'
     }
 ];
 
@@ -215,6 +488,14 @@ export function findSystem(id) {
     return STAR_SYSTEMS.find(s => s.id === id) || null;
 }
 
+export function findOre(id) {
+    return ORE_TIERS.find(o => o.id === id) || null;
+}
+
+export function findPlanet(id) {
+    return GALAXY_PLANETS.find(p => p.id === id) || null;
+}
+
 export function findShape(id) {
     return COMPONENT_SHAPES.find(s => s.id === id) || null;
 }
@@ -223,11 +504,14 @@ export function findTemplate(id) {
     return FACTORY_TEMPLATES.find(t => t.id === id) || FACTORY_TEMPLATES[0];
 }
 
+export function findMachine(id) {
+    return FACTORY_MACHINES.find(m => m.id === id) || null;
+}
+
 export function componentKey(shapeId, systemId) {
     return `${systemId}_${shapeId}`;
 }
 
-// Compute component stats and cost dynamically from shape & system tables.
 export function getComponentDef(shapeId, systemId) {
     const shape = findShape(shapeId);
     const sys = findSystem(systemId);
@@ -252,58 +536,162 @@ export function getComponentDef(shapeId, systemId) {
 }
 
 export function machineSpeedMultiplier(tier) {
-    return Math.pow(2, Math.max(0, tier - 1));
+    return 1 + 0.55 * Math.pow(Math.max(0, tier - 1), 0.68);
 }
 
 export function machineUpgradeCost(machine, currentTier) {
-    if (currentTier >= FACTORY_CONFIG.maxMachineTier) return Infinity;
-    return Math.round(machine.baseCost * Math.pow(machine.costMult, currentTier - 1));
+    const raw = machine.baseCost * Math.pow(machine.costMult, Math.max(0, currentTier - 1));
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 export function factoryTierUpgradeCost(currentTier) {
-    if (currentTier >= FACTORY_CONFIG.maxFactoryTier) return Infinity;
-    const costs = [0, 120, 320, 800, 2000];
-    return costs[currentTier] || 2000;
+    const raw = 220 * Math.pow(2.25, Math.max(0, currentTier - 1));
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 export function magazineUpgradeCost(magLevel) {
-    return Math.round(45 * Math.pow(1.65, magLevel));
-}
-
-export function maxInventoryPerComponent(factoryTier) {
-    return 25 + (factoryTier - 1) * 20;
+    const raw = 80 * Math.pow(1.85, Math.max(0, magLevel));
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 export function maxBlueprintCount(factoryTier) {
-    return Math.min(5, 1 + factoryTier);
+    return Math.min(8, 2 + Math.floor(Math.pow(Math.max(0, factoryTier - 1), 0.72)));
+}
+
+export function workbenchSlotCount(factory) {
+    return FACTORY_CONFIG.baseWorkbenchSlots + 4 * Math.max(0, factory?.wbSlotLevel || 0);
+}
+
+export function workbenchSlotUpgradeCost(wbSlotLevel) {
+    const raw = 120 * Math.pow(1.9, Math.max(0, wbSlotLevel || 0));
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 export function maxMagazineCapacity(factory) {
-    return FACTORY_CONFIG.baseMagazineCap
-        + (factory.tier - 1) * 15
-        + (factory.magLevel || 0) * FACTORY_CONFIG.magazineCapStep;
+    const tierBonus = Math.round(14 * Math.pow(Math.max(0, (factory.tier || 1) - 1), 0.78));
+    const magBonus = Math.round(22 * Math.pow(Math.max(0, factory.magLevel || 0), 0.76));
+    return FACTORY_CONFIG.baseMagazineCap + tierBonus + magBonus;
 }
 
-export function adjacentTappedCount(factory, systemIndex) {
-    const left = STAR_SYSTEMS[(systemIndex + STAR_SYSTEMS.length - 1) % STAR_SYSTEMS.length];
-    const right = STAR_SYSTEMS[(systemIndex + 1) % STAR_SYSTEMS.length];
-    let adj = 0;
-    if (factory.systems[left.id]?.tapped) adj += 1;
-    if (factory.systems[right.id]?.tapped) adj += 1;
-    return adj;
+export function nextMagazineGain(factory) {
+    const cur = maxMagazineCapacity(factory);
+    const next = maxMagazineCapacity({ ...factory, magLevel: (factory.magLevel || 0) + 1 });
+    return Math.max(1, next - cur);
 }
 
-export function systemHarvestRate(factory, systemIndex) {
-    const sys = STAR_SYSTEMS[systemIndex];
-    const st = factory.systems[sys.id];
-    if (!st || !st.tapped) return 0;
-    const collectorTier = factory.machines.collector || 1;
-    const speed = machineSpeedMultiplier(collectorTier);
-    const adjBonus = 1 + adjacentTappedCount(factory, systemIndex) * FACTORY_CONFIG.adjacentHexBonus;
-    return FACTORY_CONFIG.rawHarvestBasePerSec * sys.harvestMult * speed * adjBonus;
+export function nextLockedPlanet(factory) {
+    for (const pDef of GALAXY_PLANETS) {
+        if (!factory?.planets?.[pDef.id]?.unlocked) {
+            return pDef;
+        }
+    }
+    return null;
 }
 
-// Compute Version-1 count-based blueprint stats & signature effects.
+export function isPlanetUnlockable(factory, planetId) {
+    const next = nextLockedPlanet(factory);
+    return Boolean(next && next.id === planetId);
+}
+
+// Per-planet mining speed, shuttle speed, and cargo capacity helpers (unlimited levels with diminishing returns)
+export function planetMineRate(planetDef, planetState) {
+    const lv = Math.max(1, planetState?.mineLv || 1);
+    return planetDef.baseMineRate * (1 + 0.28 * Math.pow(lv - 1, 0.66));
+}
+
+export function planetShipSpeed(planetDef, planetState) {
+    const lv = Math.max(1, planetState?.speedLv || 1);
+    return planetDef.baseShipSpeed * (1 + 0.22 * Math.pow(lv - 1, 0.64));
+}
+
+export function planetCargoCap(planetDef, planetState) {
+    const lv = Math.max(1, planetState?.cargoLv || 1);
+    return Math.round(planetDef.baseCargo * (1 + 0.30 * Math.pow(lv - 1, 0.66)));
+}
+
+export function planetRoundTripTime(planetDef, planetState) {
+    const speed = planetShipSpeed(planetDef, planetState);
+    return (2 * planetDef.distanceAU) / Math.max(0.05, speed);
+}
+
+export function planetShippedPerSec(planetDef, planetState) {
+    return planetCargoCap(planetDef, planetState) / planetRoundTripTime(planetDef, planetState);
+}
+
+export function planetBufferCap(planetDef, planetState) {
+    const cargo = planetCargoCap(planetDef, planetState);
+    return Math.max(FACTORY_CONFIG.planetBufferMin, cargo * FACTORY_CONFIG.planetBufferCargoMult);
+}
+
+export function planetTotalBuffer(planetState) {
+    if (!planetState || !planetState.buffer) return 0;
+    let sum = 0;
+    for (const v of Object.values(planetState.buffer)) {
+        sum += Math.max(0, v || 0);
+    }
+    return sum;
+}
+
+export function planetShipCargoTotal(planetState) {
+    if (!planetState || !planetState.shipCargo) return 0;
+    let sum = 0;
+    for (const v of Object.values(planetState.shipCargo)) {
+        sum += Math.max(0, v || 0);
+    }
+    return sum;
+}
+
+export function planetStatCostAt(planetDef, statKey, level) {
+    const base = Math.max(20, Math.round(22 * Math.pow(1.25, planetDef.number - 1)));
+    const mult = statKey === 'speedLv' ? 0.95 : (statKey === 'cargoLv' ? 1.1 : 1.0);
+    const raw = base * mult * Math.pow(1.42, Math.max(0, level - 1));
+    return Number.isFinite(raw) ? Math.max(15, Math.round(raw)) : Infinity;
+}
+
+export function planetBulkUpgradeInfo(planetDef, planetState, statKey, mode, cores) {
+    const level = Math.max(1, planetState?.[statKey] || 1);
+
+    if (mode === 'max') {
+        let count = 0;
+        let total = 0;
+        for (let i = 0; i < 10000; i++) {
+            const c = planetStatCostAt(planetDef, statKey, level + i);
+            if (!Number.isFinite(c) || total + c > cores) break;
+            total += c;
+            count += 1;
+        }
+        if (count === 0) {
+            return { count: 1, cost: planetStatCostAt(planetDef, statKey, level), maxed: false, affordable: false };
+        }
+        return { count, cost: total, maxed: false, affordable: true };
+    }
+
+    const target = mode === '10' ? 10 : 1;
+    let total = 0;
+    for (let i = 0; i < target; i++) {
+        const c = planetStatCostAt(planetDef, statKey, level + i);
+        if (!Number.isFinite(c)) {
+            total = Infinity;
+            break;
+        }
+        total += c;
+    }
+    return { count: target, cost: total, maxed: false, affordable: Number.isFinite(total) && cores >= total };
+}
+
+export function syncUnlockedFamiliesFromPlanets(factory) {
+    if (!factory || !factory.planets || !factory.systems) return;
+    for (const pDef of GALAXY_PLANETS) {
+        if (!factory.planets[pDef.id]?.unlocked) continue;
+        for (const o of pDef.ores) {
+            if (factory.systems[o.family]) {
+                factory.systems[o.family].unlocked = true;
+                factory.systems[o.family].tapped = true;
+            }
+        }
+    }
+}
+
 export function computeBlueprintStats(slots, exp = FACTORY_CONFIG.diminishingExponent) {
     const countsByComponent = new Map();
     const countsBySystem = {};
@@ -359,18 +747,81 @@ export function computeBlueprintStats(slots, exp = FACTORY_CONFIG.diminishingExp
     };
 }
 
+function emptyMaterialMap() {
+    const map = {};
+    for (const sys of STAR_SYSTEMS) {
+        map[sys.id] = 0;
+    }
+    return map;
+}
+
+function defaultPlanetState(planetDef) {
+    const buffer = {};
+    for (const o of planetDef.ores) {
+        buffer[o.id] = planetDef.number === 1 ? 6 : 0;
+    }
+    return {
+        unlocked: planetDef.number === 1,
+        mineLv: 1,
+        speedLv: 1,
+        cargoLv: 1,
+        buffer,
+        shipProgress: planetDef.number === 1 ? 0.55 : 0,
+        shipDir: 1,
+        shipCargo: {}
+    };
+}
+
 export function defaultFactoryState() {
     const systems = {};
-    const raw = {};
-    const gas = {};
-    const dense = {};
+    const materials = {};
+    for (const st of MATERIAL_STAGES) {
+        materials[st.id] = emptyMaterialMap();
+    }
 
     for (const sys of STAR_SYSTEMS) {
-        const startTapped = sys.id === 'red';
-        systems[sys.id] = { unlocked: startTapped, tapped: startTapped };
-        raw[sys.id] = startTapped ? 10 : 0;
-        gas[sys.id] = startTapped ? 4 : 0;
-        dense[sys.id] = startTapped ? 4 : 0;
+        const startUnlocked = sys.id === 'red';
+        systems[sys.id] = { unlocked: startUnlocked, tapped: startUnlocked };
+    }
+
+    // 12 Ore tier stockpiles on the Mothership
+    const ores = {};
+    for (const ore of ORE_TIERS) {
+        ores[ore.id] = 0;
+    }
+    ores.copper = 12;
+
+    // 50 Planets (only #1 Emberis starts unlocked)
+    const planets = {};
+    for (const pDef of GALAXY_PLANETS) {
+        planets[pDef.id] = defaultPlanetState(pDef);
+    }
+
+    // Starter ore & intermediate metal stocks for Red family in the 20-slot Workbench.
+    const starterEntries = [
+        ['red', 'raw', 16],
+        ['red', 'crushed', 6],
+        ['red', 'ingot', 8],
+        ['red', 'alloy', 4],
+        ['red', 'sheet', 6],
+        ['red', 'plate', 4],
+        ['red', 'rod', 6],
+        ['red', 'blank', 4],
+        ['red', 'edge', 6],
+        ['red', 'core', 4]
+    ];
+    const workbenchSlots = Array(FACTORY_CONFIG.baseWorkbenchSlots).fill(null);
+    starterEntries.forEach(([systemId, stageId, qty], idx) => {
+        workbenchSlots[idx] = { systemId, stageId, qty };
+        materials[stageId][systemId] = qty;
+    });
+    const rawRemainders = emptyMaterialMap();
+
+    const machines = {};
+    const jobs = {};
+    for (const m of FACTORY_MACHINES) {
+        machines[m.id] = 1;
+        jobs[m.id] = null;
     }
 
     const components = {};
@@ -379,7 +830,6 @@ export function defaultFactoryState() {
             components[componentKey(sh.id, sys.id)] = 0;
         }
     }
-    // Starter components so players can assemble a blueprint right away.
     components.red_triangle = 3;
     components.red_square = 2;
     components.red_hexagon = 2;
@@ -387,29 +837,17 @@ export function defaultFactoryState() {
     return {
         tier: 1,
         magLevel: 0,
-        autoCraft: true,
+        wbSlotLevel: 0,
         systems,
-        machines: {
-            collector: 1,
-            condenser: 1,
-            compressor: 1,
-            shaper: 1
-        },
-        timers: {
-            condenser: 0,
-            compressor: 0,
-            shaper: 0,
-            assembler: 0
-        },
-        cursorSystem: {
-            condenser: 0,
-            compressor: 0
-        },
-        raw,
-        gas,
-        dense,
+        ores,
+        planets,
+        materials,
+        rawRemainders,
+        workbenchSlots,
+        workbenchOverflow: [],
+        machines,
+        jobs,
         components,
-        manualCraftQueue: [],
         blueprints: [],
         nextBpSeq: 1
     };
@@ -420,17 +858,20 @@ export function sanitizeFactoryState(saved) {
     if (!saved || typeof saved !== 'object') return fresh;
 
     if (Number.isFinite(saved.tier)) {
-        fresh.tier = Math.max(1, Math.min(FACTORY_CONFIG.maxFactoryTier, Math.floor(saved.tier)));
+        fresh.tier = Math.max(1, Math.floor(saved.tier));
     }
     if (Number.isFinite(saved.magLevel)) {
-        fresh.magLevel = Math.max(0, Math.min(50, Math.floor(saved.magLevel)));
+        fresh.magLevel = Math.max(0, Math.floor(saved.magLevel));
     }
-    if (typeof saved.autoCraft === 'boolean') {
-        fresh.autoCraft = saved.autoCraft;
+    if (Number.isFinite(saved.wbSlotLevel)) {
+        fresh.wbSlotLevel = Math.max(0, Math.floor(saved.wbSlotLevel));
     }
     if (Number.isFinite(saved.nextBpSeq)) {
         fresh.nextBpSeq = Math.max(1, Math.floor(saved.nextBpSeq));
     }
+
+    const slotCount = workbenchSlotCount(fresh);
+    fresh.workbenchSlots = Array(slotCount).fill(null);
 
     for (const sys of STAR_SYSTEMS) {
         const s = saved.systems && saved.systems[sys.id];
@@ -441,23 +882,133 @@ export function sanitizeFactoryState(saved) {
                 tapped: unlocked && Boolean(s.tapped)
             };
         }
-        if (saved.raw && Number.isFinite(saved.raw[sys.id])) fresh.raw[sys.id] = Math.max(0, saved.raw[sys.id]);
-        if (saved.gas && Number.isFinite(saved.gas[sys.id])) fresh.gas[sys.id] = Math.max(0, saved.gas[sys.id]);
-        if (saved.dense && Number.isFinite(saved.dense[sys.id])) fresh.dense[sys.id] = Math.max(0, saved.dense[sys.id]);
+        if (saved.rawRemainders && Number.isFinite(saved.rawRemainders[sys.id])) {
+            fresh.rawRemainders[sys.id] = Math.max(0, Math.min(1, saved.rawRemainders[sys.id]));
+        }
     }
+
+    if (Array.isArray(saved.workbenchSlots)) {
+        for (let i = 0; i < slotCount; i++) {
+            const slot = saved.workbenchSlots[i];
+            if (slot && typeof slot === 'object'
+                && findSystem(slot.systemId)
+                && MATERIAL_STAGES.some(st => st.id === slot.stageId)
+                && Number.isFinite(slot.qty) && Math.floor(slot.qty) > 0) {
+                fresh.workbenchSlots[i] = {
+                    systemId: slot.systemId,
+                    stageId: slot.stageId,
+                    qty: Math.floor(slot.qty)
+                };
+            }
+        }
+        if (Array.isArray(saved.workbenchOverflow)) {
+            for (const entry of saved.workbenchOverflow) {
+                if (entry && typeof entry === 'object'
+                    && findSystem(entry.systemId)
+                    && MATERIAL_STAGES.some(st => st.id === entry.stageId)
+                    && Number.isFinite(entry.qty) && Math.floor(entry.qty) > 0) {
+                    addMaterialToWorkbench(fresh, entry.systemId, entry.stageId, Math.floor(entry.qty));
+                }
+            }
+        }
+    } else if (saved.materials && typeof saved.materials === 'object') {
+        for (const sys of STAR_SYSTEMS) {
+            for (const st of MATERIAL_STAGES) {
+                const v = saved.materials[st.id] && saved.materials[st.id][sys.id];
+                if (Number.isFinite(v) && Math.floor(v) > 0) {
+                    addMaterialToWorkbench(fresh, sys.id, st.id, Math.floor(v));
+                }
+            }
+        }
+    }
+    syncWorkbenchTotals(fresh);
+
+    for (const ore of ORE_TIERS) {
+        const v = saved.ores && saved.ores[ore.id];
+        if (Number.isFinite(v)) {
+            fresh.ores[ore.id] = Math.max(0, v);
+        }
+    }
+
+    let prefixOpen = true;
+    for (const pDef of GALAXY_PLANETS) {
+        const ps = saved.planets && saved.planets[pDef.id];
+        const target = fresh.planets[pDef.id];
+        if (!ps || typeof ps !== 'object') {
+            if (pDef.number > 1) prefixOpen = false;
+            continue;
+        }
+
+        const canBeUnlocked = pDef.number === 1 ? true : (prefixOpen && Boolean(ps.unlocked));
+        target.unlocked = canBeUnlocked;
+        if (!canBeUnlocked) prefixOpen = false;
+        if (Number.isFinite(ps.mineLv)) {
+            target.mineLv = Math.max(1, Math.floor(ps.mineLv));
+        }
+        if (Number.isFinite(ps.speedLv)) {
+            target.speedLv = Math.max(1, Math.floor(ps.speedLv));
+        }
+        if (Number.isFinite(ps.cargoLv)) {
+            target.cargoLv = Math.max(1, Math.floor(ps.cargoLv));
+        }
+        if (Number.isFinite(ps.shipProgress)) {
+            target.shipProgress = Math.max(0, Math.min(1, ps.shipProgress));
+        }
+        target.shipDir = ps.shipDir === -1 ? -1 : 1;
+
+        const bufCap = planetBufferCap(pDef, target);
+        if (ps.buffer && typeof ps.buffer === 'object') {
+            for (const o of pDef.ores) {
+                const bv = ps.buffer[o.id];
+                if (Number.isFinite(bv)) {
+                    target.buffer[o.id] = Math.max(0, Math.min(bufCap, bv));
+                }
+            }
+        }
+        if (ps.shipCargo && typeof ps.shipCargo === 'object') {
+            for (const o of pDef.ores) {
+                const cv = ps.shipCargo[o.id];
+                if (Number.isFinite(cv) && cv > 0) {
+                    target.shipCargo[o.id] = cv;
+                }
+            }
+        }
+    }
+
+    syncUnlockedFamiliesFromPlanets(fresh);
 
     for (const m of FACTORY_MACHINES) {
         const t = saved.machines && saved.machines[m.id];
         if (Number.isFinite(t)) {
-            fresh.machines[m.id] = Math.max(1, Math.min(FACTORY_CONFIG.maxMachineTier, Math.floor(t)));
+            fresh.machines[m.id] = Math.max(1, Math.floor(t));
+        }
+        const savedJob = saved.jobs && saved.jobs[m.id];
+        if (savedJob && typeof savedJob === 'object' && findSystem(savedJob.systemId)) {
+            const cleanLoaded = {};
+            let totalLoaded = 0;
+            for (const mat of Object.keys(m.inputs)) {
+                const qty = savedJob.loaded && savedJob.loaded[mat];
+                if (Number.isFinite(qty) && qty > 0) {
+                    const cleanQty = Math.floor(qty);
+                    cleanLoaded[mat] = cleanQty;
+                    totalLoaded += cleanQty;
+                }
+            }
+            if (totalLoaded > 0) {
+                const hasBatch = Object.entries(m.inputs).every(([mat, req]) => (cleanLoaded[mat] || 0) >= req);
+                fresh.jobs[m.id] = {
+                    systemId: savedJob.systemId,
+                    loaded: cleanLoaded,
+                    elapsed: hasBatch && Number.isFinite(savedJob.elapsed) ? Math.max(0, savedJob.elapsed) : 0
+                };
+            }
         }
     }
 
-    const invCap = maxInventoryPerComponent(fresh.tier);
     for (const key of Object.keys(fresh.components)) {
         const v = saved.components && saved.components[key];
         if (Number.isFinite(v)) {
-            fresh.components[key] = Math.max(0, Math.min(invCap, Math.floor(v)));
+            fresh.components[key] = Math.max(0, Math.floor(v));
         }
     }
 
@@ -485,13 +1036,6 @@ export function sanitizeFactoryState(saved) {
             });
     }
 
-    if (Array.isArray(saved.manualCraftQueue)) {
-        fresh.manualCraftQueue = saved.manualCraftQueue
-            .filter(item => item && findShape(item.shape) && findSystem(item.system))
-            .slice(0, 20)
-            .map(item => ({ shape: item.shape, system: item.system }));
-    }
-
     return fresh;
 }
 
@@ -501,6 +1045,22 @@ export function totalMagazineStock(factory) {
         total += Math.max(0, bp.stock || 0);
     }
     return total;
+}
+
+export function totalMothershipOre(factory) {
+    let total = 0;
+    for (const ore of ORE_TIERS) {
+        total += factory.ores?.[ore.id] || 0;
+    }
+    return Math.floor(total);
+}
+
+export function unlockedPlanetCount(factory) {
+    let count = 0;
+    for (const pDef of GALAXY_PLANETS) {
+        if (factory.planets?.[pDef.id]?.unlocked) count += 1;
+    }
+    return count;
 }
 
 export function canAssembleBlueprint(factory, bp) {
@@ -520,182 +1080,475 @@ export function canAssembleBlueprint(factory, bp) {
     return true;
 }
 
-function pickAutoCraftTarget(factory) {
-    const invCap = maxInventoryPerComponent(factory.tier);
-    // Prioritize missing components for saved blueprints in priority order.
-    for (const bp of factory.blueprints) {
-        const needed = {};
-        for (const s of bp.slots) {
-            if (!s || !s.shape || !s.system) continue;
-            const k = componentKey(s.shape, s.system);
-            needed[k] = (needed[k] || 0) + 1;
-        }
-        // Find the component where inventory is furthest behind needed (or < needed * 3)
-        let best = null;
-        let bestDeficit = -Infinity;
-        for (const [k, req] of Object.entries(needed)) {
-            const [system, shape] = k.split('_');
-            const def = getComponentDef(shape, system);
-            if (!def) continue;
-            const have = factory.components[k] || 0;
-            if (have >= invCap) continue;
-            if ((factory.dense[system] || 0) < def.cost) continue;
-            const targetBuffer = req * 3;
-            const deficit = targetBuffer - have;
-            if (deficit > 0 && deficit > bestDeficit) {
-                bestDeficit = deficit;
-                best = { shape, system, def };
+export function machineCycleTime(factory, machine) {
+    const tier = factory?.machines?.[machine.id] || 1;
+    return machine.baseTime / machineSpeedMultiplier(tier);
+}
+
+export function jobBatchesPossible(machine, job) {
+    if (!machine || !job || !job.loaded) return 0;
+    let batches = Infinity;
+    for (const [mat, req] of Object.entries(machine.inputs)) {
+        const have = Math.floor(job.loaded[mat] || 0);
+        batches = Math.min(batches, Math.floor(have / req));
+    }
+    return Number.isFinite(batches) ? Math.max(0, batches) : 0;
+}
+
+export function machineJobSnapshot(factory, machineId) {
+    const machine = findMachine(machineId);
+    if (!machine) return null;
+    const job = factory?.jobs?.[machineId] || null;
+    const cycleSec = machineCycleTime(factory, machine);
+    if (!job) {
+        return {
+            hasJob: false,
+            active: false,
+            waitingInputs: false,
+            systemId: null,
+            batchesLeft: 0,
+            cycleSec,
+            remainingSec: 0,
+            progressPct: 0,
+            loaded: {}
+        };
+    }
+
+    const batchesLeft = jobBatchesPossible(machine, job);
+    const active = batchesLeft > 0;
+    const elapsed = active ? Math.min(cycleSec, Math.max(0, job.elapsed || 0)) : 0;
+    const remainingSec = active ? Math.max(0, (batchesLeft * cycleSec) - elapsed) : 0;
+    const progressPct = active ? Math.max(0, Math.min(100, (elapsed / Math.max(0.01, cycleSec)) * 100)) : 0;
+
+    return {
+        hasJob: true,
+        active,
+        waitingInputs: !active,
+        systemId: job.systemId,
+        batchesLeft,
+        cycleSec,
+        remainingSec,
+        progressPct,
+        loaded: { ...job.loaded }
+    };
+}
+
+export function canAcceptWorkbenchItem(factory, machineId, systemId, stageId) {
+    const machine = findMachine(machineId);
+    if (!machine || !machine.inputs || !machine.inputs[stageId]) {
+        return { ok: false, reason: 'Incompatible material for this machine' };
+    }
+    const existing = factory?.jobs?.[machineId];
+    if (existing && existing.systemId !== systemId) {
+        const curSys = findSystem(existing.systemId);
+        return {
+            ok: false,
+            reason: `Cancel ${curSys ? curSys.metalName : 'current'} job first`
+        };
+    }
+    return { ok: true, reason: '' };
+}
+
+export function syncWorkbenchTotals(factory) {
+    if (!factory) return;
+    if (!factory.materials) factory.materials = {};
+    for (const st of MATERIAL_STAGES) {
+        factory.materials[st.id] = emptyMaterialMap();
+    }
+    if (Array.isArray(factory.workbenchSlots)) {
+        for (const slot of factory.workbenchSlots) {
+            if (!slot || slot.qty <= 0) continue;
+            if (factory.materials[slot.stageId]) {
+                factory.materials[slot.stageId][slot.systemId] = (factory.materials[slot.stageId][slot.systemId] || 0) + slot.qty;
             }
         }
-        if (best) return best;
     }
-    return null;
+    if (Array.isArray(factory.workbenchOverflow)) {
+        for (const entry of factory.workbenchOverflow) {
+            if (!entry || entry.qty <= 0) continue;
+            if (factory.materials[entry.stageId]) {
+                factory.materials[entry.stageId][entry.systemId] = (factory.materials[entry.stageId][entry.systemId] || 0) + entry.qty;
+            }
+        }
+    }
+}
+
+export function ensureWorkbenchSlotsSize(factory) {
+    const target = workbenchSlotCount(factory);
+    if (!Array.isArray(factory.workbenchSlots)) factory.workbenchSlots = [];
+    while (factory.workbenchSlots.length < target) {
+        factory.workbenchSlots.push(null);
+    }
+}
+
+export function flushWorkbenchOverflow(factory) {
+    if (!factory || !Array.isArray(factory.workbenchOverflow) || factory.workbenchOverflow.length === 0) {
+        return false;
+    }
+    ensureWorkbenchSlotsSize(factory);
+    let moved = false;
+    const remaining = [];
+    for (const entry of factory.workbenchOverflow) {
+        if (!entry || entry.qty <= 0) continue;
+        const matchSlot = factory.workbenchSlots.find(s => s && s.systemId === entry.systemId && s.stageId === entry.stageId);
+        if (matchSlot) {
+            matchSlot.qty += entry.qty;
+            moved = true;
+            continue;
+        }
+        const emptyIdx = factory.workbenchSlots.indexOf(null);
+        if (emptyIdx >= 0) {
+            factory.workbenchSlots[emptyIdx] = {
+                systemId: entry.systemId,
+                stageId: entry.stageId,
+                qty: entry.qty
+            };
+            moved = true;
+        } else {
+            remaining.push(entry);
+        }
+    }
+    factory.workbenchOverflow = remaining;
+    if (moved) syncWorkbenchTotals(factory);
+    return moved;
+}
+
+export function addMaterialToWorkbench(factory, systemId, stageId, amount) {
+    const qty = Math.floor(amount);
+    if (!factory || qty <= 0 || !findSystem(systemId) || !MATERIAL_STAGES.some(s => s.id === stageId)) {
+        return false;
+    }
+    ensureWorkbenchSlotsSize(factory);
+    const existing = factory.workbenchSlots.find(s => s && s.systemId === systemId && s.stageId === stageId);
+    if (existing) {
+        existing.qty += qty;
+        syncWorkbenchTotals(factory);
+        return true;
+    }
+    const emptyIdx = factory.workbenchSlots.indexOf(null);
+    if (emptyIdx >= 0) {
+        factory.workbenchSlots[emptyIdx] = { systemId, stageId, qty };
+        syncWorkbenchTotals(factory);
+        return true;
+    }
+    if (!Array.isArray(factory.workbenchOverflow)) factory.workbenchOverflow = [];
+    const overflowMatch = factory.workbenchOverflow.find(e => e.systemId === systemId && e.stageId === stageId);
+    if (overflowMatch) {
+        overflowMatch.qty += qty;
+    } else {
+        factory.workbenchOverflow.push({ systemId, stageId, qty });
+    }
+    syncWorkbenchTotals(factory);
+    return true;
+}
+
+export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
+    if (!factory || !Array.isArray(factory.workbenchSlots)) {
+        return { ok: false, reason: 'Invalid workbench' };
+    }
+    ensureWorkbenchSlotsSize(factory);
+    const count = factory.workbenchSlots.length;
+    if (fromIdx < 0 || fromIdx >= count || toIdx < 0 || toIdx >= count) {
+        return { ok: false, reason: 'Invalid slot' };
+    }
+    if (fromIdx === toIdx) {
+        return { ok: false, noop: true };
+    }
+    const src = factory.workbenchSlots[fromIdx];
+    if (!src || src.qty <= 0) {
+        return { ok: false, reason: 'Empty source slot' };
+    }
+
+    const moveQty = Math.max(1, Math.min(src.qty, Math.floor(qty)));
+    const dst = factory.workbenchSlots[toIdx];
+
+    if (!dst) {
+        factory.workbenchSlots[toIdx] = {
+            systemId: src.systemId,
+            stageId: src.stageId,
+            qty: moveQty
+        };
+        src.qty -= moveQty;
+        if (src.qty <= 0) factory.workbenchSlots[fromIdx] = null;
+        flushWorkbenchOverflow(factory);
+        syncWorkbenchTotals(factory);
+        return { ok: true, action: 'moved' };
+    }
+
+    if (dst.systemId === src.systemId && dst.stageId === src.stageId) {
+        dst.qty += moveQty;
+        src.qty -= moveQty;
+        if (src.qty <= 0) factory.workbenchSlots[fromIdx] = null;
+        flushWorkbenchOverflow(factory);
+        syncWorkbenchTotals(factory);
+        return { ok: true, action: 'merged' };
+    }
+
+    if (moveQty === src.qty) {
+        factory.workbenchSlots[toIdx] = src;
+        factory.workbenchSlots[fromIdx] = dst;
+        syncWorkbenchTotals(factory);
+        return { ok: true, action: 'swapped' };
+    }
+
+    return { ok: false, reason: 'Drop split stack on an empty or matching slot' };
+}
+
+export function loadWorkbenchSlotIntoMachine(factory, machineId, slotIdx, qty) {
+    if (!factory || !Array.isArray(factory.workbenchSlots)) {
+        return { ok: false, reason: 'Invalid workbench' };
+    }
+    const src = factory.workbenchSlots[slotIdx];
+    if (!src || src.qty <= 0) {
+        return { ok: false, reason: 'Empty workbench slot' };
+    }
+    const check = canAcceptWorkbenchItem(factory, machineId, src.systemId, src.stageId);
+    if (!check.ok) return check;
+
+    const machine = findMachine(machineId);
+    const take = Math.max(1, Math.min(src.qty, Math.floor(qty)));
+    src.qty -= take;
+    const sysId = src.systemId;
+    const stageId = src.stageId;
+    if (src.qty <= 0) {
+        factory.workbenchSlots[slotIdx] = null;
+    }
+
+    if (!factory.jobs) factory.jobs = {};
+    let job = factory.jobs[machineId];
+    if (!job) {
+        job = {
+            systemId: sysId,
+            loaded: {},
+            elapsed: 0
+        };
+        factory.jobs[machineId] = job;
+    }
+    job.loaded[stageId] = (job.loaded[stageId] || 0) + take;
+
+    flushWorkbenchOverflow(factory);
+    syncWorkbenchTotals(factory);
+
+    return {
+        ok: true,
+        loadedAmount: take,
+        batchesReady: jobBatchesPossible(machine, job)
+    };
+}
+
+export function loadMaterialIntoMachine(factory, machineId, systemId, stageId, batchCount = 1) {
+    if (!factory || !Array.isArray(factory.workbenchSlots)) {
+        return { ok: false, reason: 'Invalid material' };
+    }
+    const slotIdx = factory.workbenchSlots.findIndex(s => s && s.systemId === systemId && s.stageId === stageId && s.qty > 0);
+    if (slotIdx < 0) {
+        return { ok: false, reason: 'None available in Workbench' };
+    }
+    const machine = findMachine(machineId);
+    const req = machine?.inputs?.[stageId] || 1;
+    const src = factory.workbenchSlots[slotIdx];
+    let loadAmount = src.qty;
+    if (batchCount !== 'all' && batchCount !== Infinity) {
+        const batches = Math.max(1, Math.floor(Number(batchCount) || 1));
+        const maxWholeBatches = Math.floor(src.qty / req);
+        loadAmount = maxWholeBatches > 0 ? Math.min(maxWholeBatches, batches) * req : Math.min(src.qty, batches * req);
+    } else {
+        const wholeBatches = Math.floor(src.qty / req);
+        loadAmount = wholeBatches > 0 ? wholeBatches * req : src.qty;
+    }
+    return loadWorkbenchSlotIntoMachine(factory, machineId, slotIdx, loadAmount);
+}
+
+export function cancelMachineJob(factory, machineId) {
+    if (!factory || !factory.jobs) return false;
+    const job = factory.jobs[machineId];
+    if (!job) return false;
+
+    const sysId = job.systemId;
+    if (sysId && job.loaded) {
+        for (const [stageId, qty] of Object.entries(job.loaded)) {
+            if (qty > 0) {
+                addMaterialToWorkbench(factory, sysId, stageId, qty);
+            }
+        }
+    }
+    factory.jobs[machineId] = null;
+    syncWorkbenchTotals(factory);
+    return true;
+}
+
+export function assembleBlueprintManual(factory, bpId) {
+    if (!factory || !Array.isArray(factory.blueprints)) {
+        return { ok: false, reason: 'No blueprints' };
+    }
+    const bp = factory.blueprints.find(b => b.id === bpId);
+    if (!bp) return { ok: false, reason: 'Blueprint not found' };
+
+    const magCap = maxMagazineCapacity(factory);
+    const currentTotal = totalMagazineStock(factory);
+    if (currentTotal >= magCap) {
+        return { ok: false, reason: 'Wall Magazine is full' };
+    }
+    if (!canAssembleBlueprint(factory, bp)) {
+        return { ok: false, reason: 'Missing required components' };
+    }
+
+    for (const s of bp.slots) {
+        if (!s || !s.shape || !s.system) continue;
+        const k = componentKey(s.shape, s.system);
+        factory.components[k] = Math.max(0, (factory.components[k] || 0) - 1);
+    }
+
+    const room = Math.max(0, magCap - currentTotal);
+    const added = Math.min(room, FACTORY_CONFIG.roundsPerAssembly);
+    bp.stock = (bp.stock || 0) + added;
+    return { ok: true, added };
+}
+
+function consumeLoadedBatchAndProduce(factory, machine, job) {
+    const sysId = job.systemId;
+    for (const [mat, req] of Object.entries(machine.inputs)) {
+        job.loaded[mat] = Math.max(0, (job.loaded[mat] || 0) - req);
+    }
+    if (machine.outputShape) {
+        const k = componentKey(machine.outputShape, sysId);
+        factory.components[k] = (factory.components[k] || 0) + 1;
+    } else if (machine.outputs) {
+        for (const [outMat, gain] of Object.entries(machine.outputs)) {
+            addMaterialToWorkbench(factory, sysId, outMat, gain);
+        }
+    }
+}
+
+function loadShuttleFromPlanet(pDef, pState) {
+    const cargoCap = planetCargoCap(pDef, pState);
+    const totalAvail = planetTotalBuffer(pState);
+    pState.shipCargo = {};
+    if (totalAvail <= 0.01) return;
+
+    const takeRatio = Math.min(1, cargoCap / totalAvail);
+    for (const o of pDef.ores) {
+        const avail = pState.buffer[o.id] || 0;
+        if (avail <= 0) continue;
+        const load = avail * takeRatio;
+        pState.buffer[o.id] = Math.max(0, avail - load);
+        pState.shipCargo[o.id] = (pState.shipCargo[o.id] || 0) + load;
+    }
+}
+
+function unloadShuttleAtMothership(factory, pState) {
+    let delivered = false;
+    if (!factory.rawRemainders) factory.rawRemainders = emptyMaterialMap();
+    for (const [oreId, qty] of Object.entries(pState.shipCargo || {})) {
+        if (!qty || qty <= 0) continue;
+        const ore = findOre(oreId);
+        if (!ore) continue;
+        factory.ores[oreId] = (factory.ores[oreId] || 0) + qty;
+        factory.rawRemainders[ore.family] = (factory.rawRemainders[ore.family] || 0) + qty * ore.refineRatio;
+        const whole = Math.floor(factory.rawRemainders[ore.family]);
+        if (whole >= 1) {
+            factory.rawRemainders[ore.family] -= whole;
+            addMaterialToWorkbench(factory, ore.family, 'raw', whole);
+        }
+        delivered = true;
+    }
+    pState.shipCargo = {};
+    return delivered;
 }
 
 export function stepFactorySimulation(factory, dt) {
     let changed = false;
-    const rawCap = 60 + factory.tier * 30;
-    const gasCap = 50 + factory.tier * 25;
-    const denseCap = 45 + factory.tier * 25;
-    const invCap = maxInventoryPerComponent(factory.tier);
+    let jobProgressed = false;
+    let jobCompleted = false;
 
-    // 1. Collector: continuous stellar energy harvest from tapped outer systems
-    for (let i = 0; i < STAR_SYSTEMS.length; i++) {
-        const sys = STAR_SYSTEMS[i];
-        const rate = systemHarvestRate(factory, i);
-        if (rate > 0 && factory.raw[sys.id] < rawCap) {
-            factory.raw[sys.id] = Math.min(rawCap, factory.raw[sys.id] + rate * dt);
+    // 1. 50-Planet Mine & Mothership Shuttles (feeds uncapped raw ore into Workbench)
+    for (const pDef of GALAXY_PLANETS) {
+        const pState = factory.planets?.[pDef.id];
+        if (!pState || !pState.unlocked) continue;
+
+        const rate = planetMineRate(pDef, pState);
+        const bufCap = planetBufferCap(pDef, pState);
+        const bufTotal = planetTotalBuffer(pState);
+        const room = Math.max(0, bufCap - bufTotal);
+        if (room > 0 && rate > 0) {
+            const totalGain = Math.min(room, rate * dt);
+            for (const o of pDef.ores) {
+                const share = totalGain * (o.weight / 100);
+                pState.buffer[o.id] = (pState.buffer[o.id] || 0) + share;
+            }
+        }
+
+        const speed = planetShipSpeed(pDef, pState);
+        const progressStep = (speed / Math.max(0.2, pDef.distanceAU)) * dt;
+        let remStep = progressStep;
+        let safety = 0;
+
+        while (remStep > 0 && safety < 6) {
+            safety += 1;
+            if (pState.shipDir === 1) {
+                const distToPlanet = 1 - pState.shipProgress;
+                if (remStep >= distToPlanet) {
+                    remStep -= distToPlanet;
+                    pState.shipProgress = 1;
+                    loadShuttleFromPlanet(pDef, pState);
+                    pState.shipDir = -1;
+                } else {
+                    pState.shipProgress += remStep;
+                    remStep = 0;
+                }
+            } else {
+                const distToHome = pState.shipProgress;
+                if (remStep >= distToHome) {
+                    remStep -= distToHome;
+                    pState.shipProgress = 0;
+                    if (unloadShuttleAtMothership(factory, pState)) {
+                        changed = true;
+                    }
+                    pState.shipDir = 1;
+                } else {
+                    pState.shipProgress -= remStep;
+                    remStep = 0;
+                }
+            }
         }
     }
 
-    // 2. Condenser: 2 Raw Energy -> 1 Plasma Gas (round-robin across systems)
-    const condenserDef = FACTORY_MACHINES[1];
-    const condenserInterval = condenserDef.baseTime / machineSpeedMultiplier(factory.machines.condenser || 1);
-    factory.timers.condenser += dt;
-    let condenserLoops = 0;
-    while (factory.timers.condenser >= condenserInterval && condenserLoops < 12) {
-        factory.timers.condenser -= condenserInterval;
-        condenserLoops += 1;
-        let processed = false;
-        for (let offset = 0; offset < STAR_SYSTEMS.length; offset++) {
-            const idx = (factory.cursorSystem.condenser + offset) % STAR_SYSTEMS.length;
-            const sysId = STAR_SYSTEMS[idx].id;
-            if ((factory.raw[sysId] || 0) >= 2 && (factory.gas[sysId] || 0) < gasCap) {
-                factory.raw[sysId] -= 2;
-                factory.gas[sysId] += 1;
-                factory.cursorSystem.condenser = (idx + 1) % STAR_SYSTEMS.length;
-                processed = true;
+    // 2. Manual Machine Jobs (only runs items explicitly dragged in by the player)
+    if (factory.jobs) {
+        for (const m of FACTORY_MACHINES) {
+            const job = factory.jobs[m.id];
+            if (!job) continue;
+
+            const cycleSec = machineCycleTime(factory, m);
+            let batches = jobBatchesPossible(m, job);
+            if (batches <= 0) {
+                job.elapsed = 0;
+                continue;
+            }
+
+            job.elapsed = (job.elapsed || 0) + dt;
+            jobProgressed = true;
+
+            let safety = 0;
+            while (batches > 0 && job.elapsed >= cycleSec && safety < 25) {
+                safety += 1;
+                job.elapsed -= cycleSec;
+                consumeLoadedBatchAndProduce(factory, m, job);
                 changed = true;
-                break;
+                jobCompleted = true;
+                batches = jobBatchesPossible(m, job);
             }
-        }
-        if (!processed) {
-            factory.timers.condenser = Math.min(factory.timers.condenser, condenserInterval);
-            break;
+
+            const remainingItems = Object.values(job.loaded || {}).reduce((acc, n) => acc + Math.max(0, n || 0), 0);
+            if (remainingItems <= 0) {
+                factory.jobs[m.id] = null;
+            } else if (batches <= 0) {
+                job.elapsed = 0;
+            }
         }
     }
 
-    // 3. Compressor: 2 Plasma Gas -> 1 Dense Plasma
-    const compressorDef = FACTORY_MACHINES[2];
-    const compressorInterval = compressorDef.baseTime / machineSpeedMultiplier(factory.machines.compressor || 1);
-    factory.timers.compressor += dt;
-    let compressorLoops = 0;
-    while (factory.timers.compressor >= compressorInterval && compressorLoops < 12) {
-        factory.timers.compressor -= compressorInterval;
-        compressorLoops += 1;
-        let processed = false;
-        for (let offset = 0; offset < STAR_SYSTEMS.length; offset++) {
-            const idx = (factory.cursorSystem.compressor + offset) % STAR_SYSTEMS.length;
-            const sysId = STAR_SYSTEMS[idx].id;
-            if ((factory.gas[sysId] || 0) >= 2 && (factory.dense[sysId] || 0) < denseCap) {
-                factory.gas[sysId] -= 2;
-                factory.dense[sysId] += 1;
-                factory.cursorSystem.compressor = (idx + 1) % STAR_SYSTEMS.length;
-                processed = true;
-                changed = true;
-                break;
-            }
-        }
-        if (!processed) {
-            factory.timers.compressor = Math.min(factory.timers.compressor, compressorInterval);
-            break;
-        }
-    }
-
-    // 4. Shaper: Dense Plasma -> Components (manual queue first, then blueprint auto-craft)
-    const shaperDef = FACTORY_MACHINES[3];
-    const shaperInterval = shaperDef.baseTime / machineSpeedMultiplier(factory.machines.shaper || 1);
-    factory.timers.shaper += dt;
-    let shaperLoops = 0;
-    while (factory.timers.shaper >= shaperInterval && shaperLoops < 10) {
-        shaperLoops += 1;
-        let job = null;
-        let fromQueue = false;
-
-        if (factory.manualCraftQueue.length > 0) {
-            const head = factory.manualCraftQueue[0];
-            const def = getComponentDef(head.shape, head.system);
-            if (def && (factory.dense[head.system] || 0) >= def.cost && (factory.components[def.key] || 0) < invCap) {
-                job = { shape: head.shape, system: head.system, def };
-                fromQueue = true;
-            }
-        }
-        if (!job && factory.autoCraft) {
-            job = pickAutoCraftTarget(factory);
-        }
-
-        if (!job) {
-            factory.timers.shaper = Math.min(factory.timers.shaper, shaperInterval);
-            break;
-        }
-
-        factory.timers.shaper -= shaperInterval;
-        factory.dense[job.system] -= job.def.cost;
-        factory.components[job.def.key] = Math.min(invCap, (factory.components[job.def.key] || 0) + 1);
-        if (fromQueue) {
-            factory.manualCraftQueue.shift();
-        }
-        changed = true;
-    }
-
-    // 5. Blueprint Assembler: crafts finished projectiles into the Magazine in priority order
-    const magCap = maxMagazineCapacity(factory);
-    const assembleInterval = 1.1 / Math.sqrt(machineSpeedMultiplier(factory.machines.shaper || 1));
-    factory.timers.assembler += dt;
-    let assembleLoops = 0;
-    while (factory.timers.assembler >= assembleInterval && assembleLoops < 6) {
-        assembleLoops += 1;
-        const currentTotal = totalMagazineStock(factory);
-        if (currentTotal >= magCap) {
-            factory.timers.assembler = Math.min(factory.timers.assembler, assembleInterval);
-            break;
-        }
-
-        let targetBp = null;
-        for (const bp of factory.blueprints) {
-            if (canAssembleBlueprint(factory, bp)) {
-                targetBp = bp;
-                break;
-            }
-        }
-        if (!targetBp) {
-            factory.timers.assembler = Math.min(factory.timers.assembler, assembleInterval);
-            break;
-        }
-
-        factory.timers.assembler -= assembleInterval;
-        for (const s of targetBp.slots) {
-            if (!s || !s.shape || !s.system) continue;
-            const k = componentKey(s.shape, s.system);
-            factory.components[k] = Math.max(0, (factory.components[k] || 0) - 1);
-        }
-        const room = Math.max(0, magCap - currentTotal);
-        const added = Math.min(room, FACTORY_CONFIG.roundsPerAssembly);
-        targetBp.stock = (targetBp.stock || 0) + added;
-        changed = true;
-    }
-
-    return changed;
+    return { changed, jobProgressed, jobCompleted };
 }
 
 export function consumeNextFactoryShot(factory) {

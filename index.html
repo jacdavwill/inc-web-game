@@ -52,19 +52,29 @@
     <div id="menu-overlay" class="overlay menu-overlay">
         <div class="menu-screen">
             <header class="menu-header">
-                <label class="testing-toggle" title="Testing Mode starts with 1,000,000 cores">
-                    <input id="toggle-testing" type="checkbox" checked>
-                    <span class="toggle-track" aria-hidden="true">
-                        <span class="toggle-thumb"></span>
-                    </span>
-                    <span class="toggle-text">TEST MODE</span>
-                </label>
+                <div class="menu-header-left">
+                    <label class="testing-toggle" title="Testing Mode starts with 1,000,000 cores">
+                        <input id="toggle-testing" type="checkbox" checked>
+                        <span class="toggle-track" aria-hidden="true">
+                            <span class="toggle-thumb"></span>
+                        </span>
+                        <span class="toggle-text">TEST MODE</span>
+                    </label>
+                    <button id="btn-menu-reset" class="menu-reset-btn" type="button" title="Reset active profile back to defaults">RESET</button>
+                </div>
                 <h1 class="neon-title menu-title">NEON WALL</h1>
                 <p class="subtitle">Plasma Defense</p>
-                <div class="menu-cores" title="Cores earned in battle">
-                    <span class="core-glyph">◈</span>
-                    <span id="menu-cores">0</span>
-                    <span class="core-label">cores</span>
+                <div class="menu-header-right">
+                    <div class="menu-cores" title="Cores earned in battle">
+                        <span class="core-glyph">◈</span>
+                        <span id="menu-cores">0</span>
+                        <span class="core-label">cores</span>
+                    </div>
+                    <button id="btn-settings" class="menu-settings-btn" type="button" aria-label="Settings and Game Info" title="Settings &amp; Game Info">
+                        <svg viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M24 16a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm16 8c0-1.3-.15-2.5-.44-3.7l4-2.3-4-6.9-4.3 1.6a16 16 0 0 0-3.2-1.9L29.4 5h-8l-.7 4.8a16 16 0 0 0-3.2 1.9L13.2 10l-4 6.9 4 2.3A15 15 0 0 0 12.8 24c0 1.3.15 2.5.44 3.7l-4 2.3 4 6.9 4.3-1.6a16 16 0 0 0 3.2 1.9L21.4 42h8l.7-4.8a16 16 0 0 0 3.2-1.9L37 36.9l4-6.9-4-2.3c.3-1.2.44-2.4.44-3.7z" />
+                        </svg>
+                    </button>
                 </div>
             </header>
 
@@ -205,7 +215,7 @@
                     <span class="menu-slot-label">Skill Towers</span>
                 </button>
 
-                <button id="btn-factory" class="menu-slot" aria-label="Plasma Factory">
+                <button id="btn-factory" class="menu-slot" aria-label="Plasma Forge">
                     <span class="menu-slot-icon">
                         <svg viewBox="0 0 48 48" aria-hidden="true">
                             <polygon points="24,6 39,15 39,33 24,42 9,33 9,15" />
@@ -213,29 +223,18 @@
                             <path d="M24 6v13M39 15l-11 6.5M39 33l-11-6.5M24 42V29M9 33l11-6.5M9 15l11 6.5" />
                         </svg>
                     </span>
-                    <span class="menu-slot-label">Factory</span>
+                    <span class="menu-slot-label">Forge</span>
                 </button>
 
-                <button class="menu-slot is-locked" disabled aria-label="Bestiary (coming soon)">
+                <button id="btn-mine" class="menu-slot" aria-label="Star Mine">
                     <span class="menu-slot-icon">
                         <svg viewBox="0 0 48 48" aria-hidden="true">
-                            <path d="M24 5c9 0 15 6 15 14 0 5-2 8-5 11v7H14v-7c-3-3-5-6-5-11C9 11 15 5 24 5z" />
-                            <circle cx="18" cy="18" r="3" />
-                            <circle cx="30" cy="18" r="3" />
-                            <path d="M20 31h8" />
+                            <path d="M11 37L30 18" />
+                            <path d="M20 10c8 1 15 7 18 16" />
+                            <polygon points="31,40 27,32 33,26 39,32 36,40" />
                         </svg>
                     </span>
-                    <span class="menu-slot-label">Bestiary</span>
-                    <span class="soon-tag">Soon</span>
-                </button>
-
-                <button id="btn-settings" class="menu-slot" aria-label="Settings and Game Info">
-                    <span class="menu-slot-icon">
-                        <svg viewBox="0 0 48 48" aria-hidden="true">
-                            <path d="M24 16a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm16 8c0-1.3-.15-2.5-.44-3.7l4-2.3-4-6.9-4.3 1.6a16 16 0 0 0-3.2-1.9L29.4 5h-8l-.7 4.8a16 16 0 0 0-3.2 1.9L13.2 10l-4 6.9 4 2.3A15 15 0 0 0 12.8 24c0 1.3.15 2.5.44 3.7l-4 2.3 4 6.9 4.3-1.6a16 16 0 0 0 3.2 1.9L21.4 42h8l.7-4.8a16 16 0 0 0 3.2-1.9L37 36.9l4-6.9-4-2.3c.3-1.2.44-2.4.44-3.7z" />
-                        </svg>
-                    </span>
-                    <span class="menu-slot-label">Settings</span>
+                    <span class="menu-slot-label">Mine</span>
                 </button>
             </footer>
         </div>
@@ -390,12 +389,12 @@
         </div>
     </div>
 
-    <!-- Plasma Factory hub -->
+    <!-- Plasma Forge hub -->
     <div id="factory-overlay" class="overlay shop-overlay hidden">
         <div class="shop-screen factory-screen">
             <header class="shop-header">
                 <button id="btn-factory-back" class="back-btn" aria-label="Back to main menu">←</button>
-                <h2 class="neon-title small">PLASMA FACTORY</h2>
+                <h2 class="neon-title small">PLASMA FORGE</h2>
                 <div class="factory-header-meta">
                     <div class="shop-cores factory-mag-badge" title="Loaded Blueprint Rounds / Capacity">
                         <span class="mag-glyph">⬡</span>
@@ -409,20 +408,66 @@
             </header>
 
             <div class="factory-toolbar">
-                <div class="info-subnav" role="tablist" aria-label="Factory sections">
-                    <button type="button" class="info-subtab active" data-factory-tab="systems">Star Systems &amp; Machines</button>
+                <div class="info-subnav" role="tablist" aria-label="Forge sections">
+                    <button type="button" class="info-subtab active" data-factory-tab="machines">Machines (12)</button>
                     <button type="button" class="info-subtab" data-factory-tab="blueprints">Blueprints</button>
                     <button type="button" class="info-subtab" data-factory-tab="components">Components (18)</button>
                 </div>
                 <div class="factory-tier-bar">
-                    <span id="factory-tier-label" class="factory-tier-pill">FACTORY T1 · HOME TIER 1</span>
-                    <button id="btn-factory-tier-up" type="button" class="tower-action-btn factory-mini-btn">Upgrade Factory</button>
+                    <span id="factory-tier-label" class="factory-tier-pill">FORGE T1 · HOME TIER 1</span>
+                    <button id="btn-factory-tier-up" type="button" class="tower-action-btn factory-mini-btn">Upgrade Forge</button>
                     <button id="btn-factory-mag-up" type="button" class="tower-action-btn factory-mini-btn">+Mag Cap</button>
                 </div>
             </div>
 
             <div id="factory-body" class="factory-scroll"></div>
-            <p class="shop-foot">Harvest energy from outer star systems, refine components, and assemble blueprints. When magazine stock is empty, the wall fires basic home-tier shots.</p>
+            <p class="shop-foot">Hover any Workbench slot for details. Drag a stack over the 1 / 10% / 50% / All bubbles to split, then drop into another slot or compatible machine.</p>
+        </div>
+    </div>
+
+    <!-- Star Mine hub -->
+    <div id="mine-overlay" class="overlay shop-overlay hidden">
+        <div class="shop-screen factory-screen mine-screen">
+            <header class="shop-header">
+                <button id="btn-mine-back" class="back-btn" aria-label="Back to main menu">←</button>
+                <h2 class="neon-title small">STAR MINE</h2>
+                <div class="factory-header-meta">
+                    <div class="shop-cores factory-mag-badge" title="Active Planets / Total Planets">
+                        <span class="mag-glyph">◎</span>
+                        <span id="mine-ships-text">1 / 50</span>
+                    </div>
+                    <div class="shop-cores" title="Cores">
+                        <span class="core-glyph">◈</span>
+                        <span id="mine-cores">0</span>
+                    </div>
+                </div>
+            </header>
+
+            <div class="mine-workspace">
+                <div class="galaxy-viewport">
+                    <canvas id="galaxy-canvas"></canvas>
+                    <div class="galaxy-controls">
+                        <button id="btn-galaxy-center" type="button" class="bp-mini-btn">Center</button>
+                        <button id="btn-galaxy-fit" type="button" class="bp-mini-btn">Fit All</button>
+                        <button id="btn-galaxy-next" type="button" class="bp-mini-btn">Next Locked</button>
+                        <div class="galaxy-zoom-pair">
+                            <button id="btn-galaxy-zoom-out" type="button" class="bp-mini-btn" aria-label="Zoom out">−</button>
+                            <button id="btn-galaxy-zoom-in" type="button" class="bp-mini-btn" aria-label="Zoom in">+</button>
+                        </div>
+                    </div>
+                    <div class="galaxy-hint">Mothership at center · 50 planets · Drag to pan · Scroll to zoom · Click any planet</div>
+                </div>
+
+                <aside class="mine-sidebar">
+                    <div class="info-subnav mine-sidebar-tabs" role="tablist" aria-label="Star Mine panels">
+                        <button type="button" class="info-subtab active" data-mine-tab="planet">Planet</button>
+                        <button type="button" class="info-subtab" data-mine-tab="roster">Planets (50)</button>
+                        <button type="button" class="info-subtab" data-mine-tab="ores">Resources</button>
+                    </div>
+                    <div id="mine-sidebar-body" class="mine-sidebar-body"></div>
+                </aside>
+            </div>
+            <p class="shop-foot">Unlock planets sequentially outward from your Mothership, upgrade Mining Speed, Ship Speed, and Cargo Capacity, and ferry discovered resources to supply the Forge.</p>
         </div>
     </div>
 
@@ -447,7 +492,7 @@
                     <span id="info-max" class="info-row-value"></span>
                 </div>
                 <div class="info-row">
-                    <span class="info-row-label">AT MAX LEVEL</span>
+                    <span class="info-row-label">NEXT MILESTONE</span>
                     <span id="info-cap-effect" class="info-row-value"></span>
                 </div>
             </div>

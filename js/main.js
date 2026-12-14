@@ -7,26 +7,53 @@
 import {
     FACTORY_CONFIG,
     STAR_SYSTEMS,
+    ORE_TIERS,
+    GALAXY_PLANETS,
+    MATERIAL_STAGES,
     COMPONENT_SHAPES,
     FACTORY_MACHINES,
     FACTORY_TEMPLATES,
     findSystem,
+    findOre,
+    findPlanet,
     findTemplate,
+    findMachine,
     componentKey,
     getComponentDef,
     machineSpeedMultiplier,
     machineUpgradeCost,
     factoryTierUpgradeCost,
     magazineUpgradeCost,
-    maxInventoryPerComponent,
     maxBlueprintCount,
+    workbenchSlotCount,
+    workbenchSlotUpgradeCost,
     maxMagazineCapacity,
-    adjacentTappedCount,
-    systemHarvestRate,
+    machineCycleTime,
+    machineJobSnapshot,
+    canAcceptWorkbenchItem,
+    loadWorkbenchSlotIntoMachine,
+    moveWorkbenchSlotItems,
+    cancelMachineJob,
+    assembleBlueprintManual,
+    planetMineRate,
+    planetShipSpeed,
+    planetCargoCap,
+    planetRoundTripTime,
+    planetShippedPerSec,
+    planetBufferCap,
+    planetTotalBuffer,
+    planetShipCargoTotal,
+    planetStatCostAt,
+    planetBulkUpgradeInfo,
+    syncUnlockedFamiliesFromPlanets,
     computeBlueprintStats,
     defaultFactoryState,
     sanitizeFactoryState,
     totalMagazineStock,
+    unlockedPlanetCount,
+    nextMagazineGain,
+    nextLockedPlanet,
+    isPlanetUnlockable,
     canAssembleBlueprint,
     stepFactorySimulation,
     consumeNextFactoryShot
@@ -47,6 +74,7 @@ const els = {
     menu: document.getElementById('menu-overlay'),
     menuCores: document.getElementById('menu-cores'),
     toggleTesting: document.getElementById('toggle-testing'),
+    btnMenuReset: document.getElementById('btn-menu-reset'),
     shop: document.getElementById('shop-overlay'),
     shopCores: document.getElementById('shop-cores'),
     shopGrid: document.getElementById('shop-grid'),
@@ -98,6 +126,19 @@ const els = {
     btnFactoryMagUp: document.getElementById('btn-factory-mag-up'),
     factoryBody: document.getElementById('factory-body'),
     factoryTabs: Array.from(document.querySelectorAll('[data-factory-tab]')),
+    btnMine: document.getElementById('btn-mine'),
+    mineOverlay: document.getElementById('mine-overlay'),
+    btnMineBack: document.getElementById('btn-mine-back'),
+    mineShipsText: document.getElementById('mine-ships-text'),
+    mineCores: document.getElementById('mine-cores'),
+    galaxyCanvas: document.getElementById('galaxy-canvas'),
+    btnGalaxyCenter: document.getElementById('btn-galaxy-center'),
+    btnGalaxyFit: document.getElementById('btn-galaxy-fit'),
+    btnGalaxyNext: document.getElementById('btn-galaxy-next'),
+    btnGalaxyZoomOut: document.getElementById('btn-galaxy-zoom-out'),
+    btnGalaxyZoomIn: document.getElementById('btn-galaxy-zoom-in'),
+    mineTabs: Array.from(document.querySelectorAll('[data-mine-tab]')),
+    mineSidebarBody: document.getElementById('mine-sidebar-body'),
     btnSettings: document.getElementById('btn-settings'),
     settingsOverlay: document.getElementById('settings-overlay'),
     btnSettingsBack: document.getElementById('btn-settings-back'),
@@ -191,7 +232,7 @@ let wallW = 72;
 const origin = { x: 84, y: 0 };
 
 // ---------- Game state ----------
-const STATE = { MENU: 'menu', PLAYING: 'playing', PAUSED: 'paused', GAMEOVER: 'gameover', SHOP: 'shop', TOWERS: 'towers', FACTORY: 'factory', SETTINGS: 'settings' };
+const STATE = { MENU: 'menu', PLAYING: 'playing', PAUSED: 'paused', GAMEOVER: 'gameover', SHOP: 'shop', TOWERS: 'towers', FACTORY: 'factory', MINE: 'mine', SETTINGS: 'settings' };
 let state = STATE.MENU;
 
 let wall = { max: START_WALL_HP, health: START_WALL_HP };
@@ -301,115 +342,155 @@ function activeMetaKey(isTesting = testingMode) {
     return isTesting ? TEST_META_KEY : META_KEY;
 }
 
+function metaDamageMult(lvl) {
+    return 1 + 0.045 * Math.pow(Math.max(0, lvl), 0.70);
+}
+function metaFireRateMult(lvl) {
+    return 1 + 0.03 * Math.pow(Math.max(0, lvl), 0.68);
+}
+function metaWallMult(lvl) {
+    return 1 + 0.045 * Math.pow(Math.max(0, lvl), 0.70);
+}
+function metaRegenValue(lvl) {
+    return 0.35 * Math.pow(Math.max(0, lvl), 0.68);
+}
+function metaVelocityMult(lvl) {
+    return 1 + 0.02 * Math.pow(Math.max(0, lvl), 0.65);
+}
+function metaScavengerMult(lvl) {
+    return 1 + 0.03 * Math.pow(Math.max(0, lvl), 0.68);
+}
+
 const META_UPGRADES = [
     {
         id: 'damage',
         icon: '▲',
         name: 'Plasma Output',
-        max: 1000,
-        baseCost: 5,
-        stepCost: 1,
-        costGrowth: 1.008,
-        blurb: '+2% pulse damage per level',
-        stat: (lvl) => `Damage: ${(BASE_DAMAGE * (1 + 0.02 * lvl)).toFixed(1)} (+${lvl * 2}%)`,
-        details: 'Increases the base energy damage dealt by every plasma pulse you fire, helping you break down armored hexagons and bosses in fewer shots.',
-        increment: `+2% base damage (+${(BASE_DAMAGE * 0.02).toFixed(2)} dmg) / level`
+        max: Infinity,
+        baseCost: 10,
+        stepCost: 2,
+        costGrowth: 1.14,
+        blurb: 'Boosts pulse damage (unlimited, diminishing returns)',
+        stat: (lvl) => `Damage: ${(BASE_DAMAGE * metaDamageMult(lvl)).toFixed(1)} (+${((metaDamageMult(lvl) - 1) * 100).toFixed(1)}%)`,
+        details: 'Increases the base energy damage dealt by every plasma pulse you fire. Unlimited levels with diminishing returns as upgrade costs scale faster than output.',
+        increment: (lvl) => {
+            const cur = BASE_DAMAGE * metaDamageMult(lvl);
+            const next = BASE_DAMAGE * metaDamageMult(lvl + 1);
+            return `+${(next - cur).toFixed(2)} damage next level (diminishing)`;
+        }
     },
     {
         id: 'firerate',
         icon: '⚡',
         name: 'Pulse Capacitor',
-        max: 1000,
-        baseCost: 5,
-        stepCost: 1,
-        costGrowth: 1.008,
-        blurb: '+1% fire rate per level',
-        stat: (lvl) => `Rate: ${((1 + 0.01 * lvl) / BASE_FIRE_INTERVAL).toFixed(2)}/s (+${lvl}%)`,
-        details: 'Accelerates how rapidly your emitter cycles and fires plasma bursts, steadily reducing the delay between shots.',
-        increment: `+1% fire rate (+${(0.01 / BASE_FIRE_INTERVAL).toFixed(3)}/s) / level`
+        max: Infinity,
+        baseCost: 12,
+        stepCost: 2,
+        costGrowth: 1.15,
+        blurb: 'Boosts emitter fire rate (unlimited, diminishing returns)',
+        stat: (lvl) => `Rate: ${(metaFireRateMult(lvl) / BASE_FIRE_INTERVAL).toFixed(2)}/s (+${((metaFireRateMult(lvl) - 1) * 100).toFixed(1)}%)`,
+        details: 'Accelerates how rapidly your emitter cycles and fires plasma bursts. Unlimited levels with diminishing marginal speed gains.',
+        increment: (lvl) => {
+            const cur = metaFireRateMult(lvl) / BASE_FIRE_INTERVAL;
+            const next = metaFireRateMult(lvl + 1) / BASE_FIRE_INTERVAL;
+            return `+${(next - cur).toFixed(3)}/s fire rate next level (diminishing)`;
+        }
     },
     {
         id: 'wall',
         icon: '▮',
         name: 'Energy Barrier',
-        max: 1000,
-        baseCost: 5,
-        stepCost: 1,
-        costGrowth: 1.007,
-        blurb: '+2% max wall integrity per level',
-        stat: (lvl) => `Wall HP: ${Math.round(START_WALL_HP * (1 + 0.02 * lvl)).toLocaleString()} (+${lvl * 2}%)`,
-        details: 'Reinforces the neon containment barrier so your wall starts every run with higher maximum integrity and survives heavier sieges.',
-        increment: `+2% max wall integrity (+${Math.round(START_WALL_HP * 0.02)} HP) / level`
+        max: Infinity,
+        baseCost: 10,
+        stepCost: 2,
+        costGrowth: 1.13,
+        blurb: 'Boosts max wall integrity (unlimited, diminishing returns)',
+        stat: (lvl) => `Wall HP: ${Math.round(START_WALL_HP * metaWallMult(lvl)).toLocaleString()} (+${((metaWallMult(lvl) - 1) * 100).toFixed(1)}%)`,
+        details: 'Reinforces the neon containment barrier so your wall starts every run with higher maximum integrity. Unlimited levels with diminishing returns.',
+        increment: (lvl) => {
+            const cur = Math.round(START_WALL_HP * metaWallMult(lvl));
+            const next = Math.round(START_WALL_HP * metaWallMult(lvl + 1));
+            return `+${(next - cur).toLocaleString()} max HP next level (diminishing)`;
+        }
     },
     {
         id: 'regen',
         icon: '↻',
         name: 'Auto-Repair',
-        max: 1000,
-        baseCost: 8,
-        stepCost: 1.2,
-        costGrowth: 1.007,
-        blurb: '+0.25 HP/sec wall regen per level',
-        stat: (lvl) => `Regen: ${(lvl * 0.25).toFixed(2)} HP/s`,
-        details: 'Installs self-healing energy conduits in the wall that continuously restore lost Wall Integrity every second.',
-        increment: '+0.25 HP/sec wall regeneration / level'
+        max: Infinity,
+        baseCost: 16,
+        stepCost: 3,
+        costGrowth: 1.16,
+        blurb: 'Restores wall HP/sec (unlimited, diminishing returns)',
+        stat: (lvl) => `Regen: ${metaRegenValue(lvl).toFixed(2)} HP/s`,
+        details: 'Installs self-healing energy conduits in the wall that restore Wall Integrity every second. Unlimited levels with diminishing returns.',
+        increment: (lvl) => {
+            const delta = metaRegenValue(lvl + 1) - metaRegenValue(lvl);
+            return `+${delta.toFixed(2)} HP/s next level (diminishing)`;
+        }
     },
     {
         id: 'arrows',
         icon: '»',
         name: 'Plasma Velocity',
-        max: 1000,
-        baseCost: 6,
-        stepCost: 0.8,
-        costGrowth: 1.006,
-        blurb: '+0.5% pulse speed per level',
-        stat: (lvl) => `Speed: ${Math.round(BASE_PULSE_SPEED * (1 + 0.005 * lvl))} px/s (+${(lvl * 0.5).toFixed(1)}%)`,
-        details: 'Boosts plasma pulse velocity so energy bolts cross the battlefield faster and intercept speedy yellow runners with less lead time.',
-        increment: `+0.5% pulse speed (+${Math.round(BASE_PULSE_SPEED * 0.005)} px/s) / level`
+        max: Infinity,
+        baseCost: 10,
+        stepCost: 1.5,
+        costGrowth: 1.13,
+        blurb: 'Boosts pulse speed (unlimited, diminishing returns)',
+        stat: (lvl) => `Speed: ${Math.round(BASE_PULSE_SPEED * metaVelocityMult(lvl))} px/s (+${((metaVelocityMult(lvl) - 1) * 100).toFixed(1)}%)`,
+        details: 'Boosts plasma pulse velocity so energy bolts cross the battlefield faster. Unlimited levels with diminishing returns.',
+        increment: (lvl) => {
+            const delta = Math.round(BASE_PULSE_SPEED * (metaVelocityMult(lvl + 1) - metaVelocityMult(lvl)));
+            return `+${delta} px/s next level (diminishing)`;
+        }
     },
     {
         id: 'scavenger',
         icon: '◈',
         name: 'Scavenger',
-        max: 1000,
-        baseCost: 10,
-        stepCost: 1.5,
-        costGrowth: 1.008,
-        blurb: '+1% cores earned per level',
-        stat: (lvl) => `Bonus: +${lvl}% cores`,
-        details: 'Increases the number of cores dropped by defeated enemies and earned from wave-clear bonuses.',
-        increment: '+1% cores gained from drops & clears / level'
+        max: Infinity,
+        baseCost: 18,
+        stepCost: 3,
+        costGrowth: 1.17,
+        blurb: 'Boosts core yields (unlimited, diminishing returns)',
+        stat: (lvl) => `Bonus: +${((metaScavengerMult(lvl) - 1) * 100).toFixed(1)}% cores`,
+        details: 'Increases the cores dropped by defeated enemies and earned from wave-clear bonuses. Unlimited levels with diminishing returns.',
+        increment: (lvl) => {
+            const delta = (metaScavengerMult(lvl + 1) - metaScavengerMult(lvl)) * 100;
+            return `+${delta.toFixed(2)}% cores next level (diminishing)`;
+        }
     },
     {
         id: 'pierce',
         icon: '➤',
         name: 'Phase Piercing',
-        max: 6,
-        baseCost: 35,
-        costMult: 3.2,
-        blurb: '+1 enemy pierced per pulse',
+        max: Infinity,
+        baseCost: 75,
+        costMult: 3.4,
+        blurb: '+1 enemy pierced per pulse (steep cost scaling)',
         stat: (lvl) => `Pierce: ${lvl} ${lvl === 1 ? 'enemy' : 'enemies'}`,
-        details: 'Stabilizes plasma coherence so each energy pulse punches straight through a target and continues on to strike enemies behind it. Capped with steep cost scaling.',
-        increment: '+1 additional enemy pierced / level'
+        details: 'Stabilizes plasma coherence so each energy pulse punches straight through additional targets. Unlimited levels with steep exponential cost scaling.',
+        increment: '+1 additional enemy pierced / level (3.4× cost per level)'
     },
     {
         id: 'multishot',
         icon: '⋔',
         name: 'Multishot',
-        max: 4,
-        baseCost: 50,
-        costMult: 4.5,
-        blurb: '+1 pulse per burst',
+        max: Infinity,
+        baseCost: 120,
+        costMult: 4.8,
+        blurb: '+1 pulse per burst (steep cost scaling)',
         stat: (lvl) => `Burst: ${1 + lvl} ${1 + lvl === 1 ? 'pulse' : 'pulses'}`,
-        details: 'Fires an extra plasma pulse in a spread fan on every burst, dramatically multiplying crowd control. Capped at 5 pulses with very steep cost scaling.',
-        increment: '+1 plasma pulse fired per burst / level'
+        details: 'Fires an extra plasma pulse in a forward spread fan on every burst. Unlimited levels with very steep exponential cost scaling.',
+        increment: '+1 plasma pulse fired per burst / level (4.8× cost per level)'
     }
 ];
 
 const TOWER_SLOTS = [
-    { id: 0, name: 'North Bastion', posLabel: 'Upper Wall', yFrac: 0.22, unlockCost: 20, secondSlotCost: 500 },
-    { id: 1, name: 'Center Bastion', posLabel: 'Mid Wall', yFrac: 0.50, unlockCost: 60, secondSlotCost: 1200 },
-    { id: 2, name: 'South Bastion', posLabel: 'Lower Wall', yFrac: 0.78, unlockCost: 150, secondSlotCost: 2500 }
+    { id: 0, name: 'North Bastion', posLabel: 'Upper Wall', yFrac: 0.22, unlockCost: 45, secondSlotCost: 850 },
+    { id: 1, name: 'Center Bastion', posLabel: 'Mid Wall', yFrac: 0.50, unlockCost: 160, secondSlotCost: 2200 },
+    { id: 2, name: 'South Bastion', posLabel: 'Lower Wall', yFrac: 0.78, unlockCost: 420, secondSlotCost: 5200 }
 ];
 
 const TOWER_SKILLS = [
@@ -418,23 +499,23 @@ const TOWER_SKILLS = [
         icon: '✸',
         name: 'Concussion Pulses',
         color: '#a06bff',
-        unlockCost: 25,
-        max: 1000,
-        baseCost: 10,
-        stepCost: 2,
-        costGrowth: 1.008,
+        unlockCost: 50,
+        max: Infinity,
+        baseCost: 18,
+        stepCost: 4,
+        costGrowth: 1.18,
         blurb: 'Fires exploding energy pulses with area damage and knockback.',
-        details: 'Equippable on any unlocked wall tower. Launches unstable concussion spheres at the closest threat, detonating in a shockwave that damages and pushes back all enemies in the blast radius.',
-        increment: '+5% pulse damage & +0.8% blast radius / level',
-        damage: (lvl) => 18 * (1 + 0.05 * Math.max(0, lvl - 1)),
-        radius: (lvl) => Math.min(260, 86 * (1 + 0.008 * Math.max(0, lvl - 1))),
-        cooldown: (lvl) => Math.max(0.75, 2.0 / (1 + 0.005 * Math.max(0, lvl - 1))),
+        details: 'Equippable on any unlocked wall tower. Launches unstable concussion spheres that detonate in a shockwave with diminishing returns across unlimited levels.',
+        increment: 'Scaling damage, radius & recharge (diminishing returns)',
+        damage: (lvl) => 18 * (1 + 0.08 * Math.pow(Math.max(0, lvl - 1), 0.68)),
+        radius: (lvl) => 86 * (1 + 0.025 * Math.pow(Math.max(0, lvl - 1), 0.55)),
+        cooldown: (lvl) => 2.0 / (1 + 0.02 * Math.pow(Math.max(0, lvl - 1), 0.55)),
         knockback: 16,
         stat: (lvl) => {
             const l = Math.max(1, lvl);
-            const dmg = (18 * (1 + 0.05 * (l - 1))).toFixed(1);
-            const rad = Math.round(Math.min(260, 86 * (1 + 0.008 * (l - 1))));
-            const cd = Math.max(0.75, 2.0 / (1 + 0.005 * (l - 1))).toFixed(2);
+            const dmg = (18 * (1 + 0.08 * Math.pow(l - 1, 0.68))).toFixed(1);
+            const rad = Math.round(86 * (1 + 0.025 * Math.pow(l - 1, 0.55)));
+            const cd = (2.0 / (1 + 0.02 * Math.pow(l - 1, 0.55))).toFixed(2);
             return `DMG ${dmg} · Radius ${rad}px · Every ${cd}s`;
         }
     },
@@ -443,23 +524,23 @@ const TOWER_SKILLS = [
         icon: '⚡',
         name: 'Chain Lightning',
         color: '#ffe14d',
-        unlockCost: 40,
-        max: 1000,
-        baseCost: 12,
-        stepCost: 2.2,
-        costGrowth: 1.008,
+        unlockCost: 110,
+        max: Infinity,
+        baseCost: 22,
+        stepCost: 5,
+        costGrowth: 1.19,
         blurb: 'Strikes with high-voltage lightning that arcs across nearby enemies.',
-        details: 'Discharges an instant electrical arc into the nearest threat and jumps between nearby targets, dealing damage to every enemy in the chain.',
-        increment: '+4.5% arc damage & extra chain target every 30 levels',
-        damage: (lvl) => 14 * (1 + 0.045 * Math.max(0, lvl - 1)),
-        chains: (lvl) => 3 + Math.min(9, Math.floor(Math.max(0, lvl - 1) / 30)),
+        details: 'Discharges an electrical arc that jumps between nearby targets with diminishing returns across unlimited levels.',
+        increment: 'Scaling arc damage, chain targets & recharge (diminishing returns)',
+        damage: (lvl) => 14 * (1 + 0.075 * Math.pow(Math.max(0, lvl - 1), 0.68)),
+        chains: (lvl) => 3 + Math.floor(Math.pow(Math.max(0, lvl - 1), 0.42) * 0.55),
         chainRange: 190,
-        cooldown: (lvl) => Math.max(0.65, 1.8 / (1 + 0.005 * Math.max(0, lvl - 1))),
+        cooldown: (lvl) => 1.8 / (1 + 0.02 * Math.pow(Math.max(0, lvl - 1), 0.55)),
         stat: (lvl) => {
             const l = Math.max(1, lvl);
-            const dmg = (14 * (1 + 0.045 * (l - 1))).toFixed(1);
-            const ch = 3 + Math.min(9, Math.floor((l - 1) / 30));
-            const cd = Math.max(0.65, 1.8 / (1 + 0.005 * (l - 1))).toFixed(2);
+            const dmg = (14 * (1 + 0.075 * Math.pow(l - 1, 0.68))).toFixed(1);
+            const ch = 3 + Math.floor(Math.pow(l - 1, 0.42) * 0.55);
+            const cd = (1.8 / (1 + 0.02 * Math.pow(l - 1, 0.55))).toFixed(2);
             return `DMG ${dmg} · ${ch} targets · Every ${cd}s`;
         }
     },
@@ -468,22 +549,22 @@ const TOWER_SKILLS = [
         icon: '◈',
         name: 'Core Siphon',
         color: '#7dff5a',
-        unlockCost: 60,
-        max: 1000,
-        baseCost: 14,
-        stepCost: 2.5,
-        costGrowth: 1.008,
+        unlockCost: 145,
+        max: Infinity,
+        baseCost: 24,
+        stepCost: 5,
+        costGrowth: 1.20,
         blurb: 'Marks enemies so they drop bonus cores when destroyed.',
-        details: 'Fires a tracking siphon bolt that prioritizes unmarked threats, dealing pulse damage and amplifying the cores dropped when that enemy is killed.',
-        increment: '+2% bonus core yield & +3.5% bolt damage / level',
-        damage: (lvl) => 9 * (1 + 0.035 * Math.max(0, lvl - 1)),
-        coreBonus: (lvl) => 0.50 + 0.02 * Math.max(0, lvl - 1),
-        cooldown: (lvl) => Math.max(0.55, 1.65 / (1 + 0.005 * Math.max(0, lvl - 1))),
+        details: 'Fires a tracking siphon bolt that amplifies cores dropped when that enemy is killed, scaling with diminishing returns across unlimited levels.',
+        increment: 'Scaling core yield, damage & recharge (diminishing returns)',
+        damage: (lvl) => 9 * (1 + 0.065 * Math.pow(Math.max(0, lvl - 1), 0.68)),
+        coreBonus: (lvl) => 0.40 + 0.04 * Math.pow(Math.max(0, lvl - 1), 0.62),
+        cooldown: (lvl) => 1.65 / (1 + 0.02 * Math.pow(Math.max(0, lvl - 1), 0.55)),
         stat: (lvl) => {
             const l = Math.max(1, lvl);
-            const bonusPct = Math.round((0.50 + 0.02 * (l - 1)) * 100);
-            const dmg = (9 * (1 + 0.035 * (l - 1))).toFixed(1);
-            const cd = Math.max(0.55, 1.65 / (1 + 0.005 * (l - 1))).toFixed(2);
+            const bonusPct = Math.round((0.40 + 0.04 * Math.pow(l - 1, 0.62)) * 100);
+            const dmg = (9 * (1 + 0.065 * Math.pow(l - 1, 0.68))).toFixed(1);
+            const cd = (1.65 / (1 + 0.02 * Math.pow(l - 1, 0.55))).toFixed(2);
             return `+${bonusPct}% Cores · DMG ${dmg} · Every ${cd}s`;
         }
     },
@@ -492,24 +573,24 @@ const TOWER_SKILLS = [
         icon: '❄',
         name: 'Cryo Surge',
         color: '#3898ff',
-        unlockCost: 50,
-        max: 1000,
-        baseCost: 12,
-        stepCost: 2,
-        costGrowth: 1.008,
+        unlockCost: 95,
+        max: Infinity,
+        baseCost: 20,
+        stepCost: 4,
+        costGrowth: 1.18,
         blurb: 'Creates lingering cryo splash zones that slow and damage enemies.',
-        details: 'Launches a cryogenic canister that bursts into a persistent freezing field, damaging enemies on impact and slowing all invaders moving or attacking inside the zone.',
-        increment: '+4% burst damage, stronger slow (up to 75%) & wider field / level',
-        damage: (lvl) => 11 * (1 + 0.04 * Math.max(0, lvl - 1)),
-        radius: (lvl) => Math.min(240, 92 * (1 + 0.007 * Math.max(0, lvl - 1))),
-        slow: (lvl) => Math.min(0.75, 0.35 + 0.003 * Math.max(0, lvl - 1)),
-        duration: (lvl) => Math.min(6.0, 3.2 + 0.015 * Math.max(0, lvl - 1)),
-        cooldown: (lvl) => Math.max(0.95, 2.5 / (1 + 0.004 * Math.max(0, lvl - 1))),
+        details: 'Launches a cryogenic canister that bursts into a persistent freezing field with diminishing returns across unlimited levels.',
+        increment: 'Scaling damage, slow, duration & radius (diminishing returns)',
+        damage: (lvl) => 11 * (1 + 0.07 * Math.pow(Math.max(0, lvl - 1), 0.68)),
+        radius: (lvl) => 92 * (1 + 0.024 * Math.pow(Math.max(0, lvl - 1), 0.55)),
+        slow: (lvl) => 0.85 - 0.50 / (1 + 0.03 * Math.pow(Math.max(0, lvl - 1), 0.58)),
+        duration: (lvl) => 3.2 * (1 + 0.018 * Math.pow(Math.max(0, lvl - 1), 0.55)),
+        cooldown: (lvl) => 2.5 / (1 + 0.018 * Math.pow(Math.max(0, lvl - 1), 0.55)),
         stat: (lvl) => {
             const l = Math.max(1, lvl);
-            const slowPct = Math.round(Math.min(0.75, 0.35 + 0.003 * (l - 1)) * 100);
-            const dur = Math.min(6.0, 3.2 + 0.015 * (l - 1)).toFixed(1);
-            const rad = Math.round(Math.min(240, 92 * (1 + 0.007 * (l - 1))));
+            const slowPct = ((0.85 - 0.50 / (1 + 0.03 * Math.pow(l - 1, 0.58))) * 100).toFixed(1);
+            const dur = (3.2 * (1 + 0.018 * Math.pow(l - 1, 0.55))).toFixed(1);
+            const rad = Math.round(92 * (1 + 0.024 * Math.pow(l - 1, 0.55)));
             return `Slow ${slowPct}% (${dur}s) · ${rad}px`;
         }
     },
@@ -518,21 +599,21 @@ const TOWER_SKILLS = [
         icon: '⌖',
         name: 'Piercing Laser',
         color: '#ff2d95',
-        unlockCost: 85,
-        max: 1000,
-        baseCost: 16,
-        stepCost: 3,
-        costGrowth: 1.008,
+        unlockCost: 190,
+        max: Infinity,
+        baseCost: 28,
+        stepCost: 6,
+        costGrowth: 1.20,
         blurb: 'Fires an intense energy laser that pierces every enemy in its path.',
-        details: 'Charges and unleashes a full-field hyper-laser straight through the nearest threat, piercing unlimited targets across the entire battlefield.',
-        increment: '+5.5% laser damage & faster recharge / level',
-        damage: (lvl) => 26 * (1 + 0.055 * Math.max(0, lvl - 1)),
+        details: 'Charges and unleashes a full-field hyper-laser piercing unlimited targets, scaling with diminishing returns across unlimited levels.',
+        increment: 'Scaling laser damage & faster recharge (diminishing returns)',
+        damage: (lvl) => 26 * (1 + 0.085 * Math.pow(Math.max(0, lvl - 1), 0.68)),
         beamWidth: 11,
-        cooldown: (lvl) => Math.max(0.85, 2.35 / (1 + 0.005 * Math.max(0, lvl - 1))),
+        cooldown: (lvl) => 2.35 / (1 + 0.02 * Math.pow(Math.max(0, lvl - 1), 0.55)),
         stat: (lvl) => {
             const l = Math.max(1, lvl);
-            const dmg = (26 * (1 + 0.055 * (l - 1))).toFixed(1);
-            const cd = Math.max(0.85, 2.35 / (1 + 0.005 * (l - 1))).toFixed(2);
+            const dmg = (26 * (1 + 0.085 * Math.pow(l - 1, 0.68))).toFixed(1);
+            const cd = (2.35 / (1 + 0.02 * Math.pow(l - 1, 0.55))).toFixed(2);
             return `DMG ${dmg} · ∞ Pierce · Every ${cd}s`;
         }
     }
@@ -576,7 +657,7 @@ function loadMeta(isTesting = testingMode) {
         for (const u of META_UPGRADES) {
             const level = data && data.upgrades ? data.upgrades[u.id] : 0;
             if (Number.isFinite(level)) {
-                fresh.upgrades[u.id] = clamp(Math.floor(level), 0, u.max);
+                fresh.upgrades[u.id] = Math.max(0, Math.floor(level));
             }
         }
         if (data && data.towers) {
@@ -609,7 +690,7 @@ function loadMeta(isTesting = testingMode) {
                     if (savedSkill && typeof savedSkill === 'object') {
                         const unlocked = Boolean(savedSkill.unlocked);
                         const lvl = Number.isFinite(savedSkill.level)
-                            ? clamp(Math.floor(savedSkill.level), unlocked ? 1 : 0, s.max)
+                            ? Math.max(unlocked ? 1 : 0, Math.floor(savedSkill.level))
                             : (unlocked ? 1 : 0);
                         fresh.towers.skills[s.id] = { unlocked, level: lvl };
                     }
@@ -669,6 +750,42 @@ function syncPreferenceToggles() {
 
 let meta = loadMeta(testingMode);
 
+let menuResetArmed = false;
+let menuResetTimer = null;
+
+function clearMenuResetState() {
+    menuResetArmed = false;
+    if (menuResetTimer) {
+        clearTimeout(menuResetTimer);
+        menuResetTimer = null;
+    }
+    if (els.btnMenuReset) {
+        els.btnMenuReset.classList.remove('is-armed', 'is-done');
+        els.btnMenuReset.textContent = 'RESET';
+    }
+}
+
+function resetCurrentProfile() {
+    const fresh = defaultMeta(testingMode);
+    meta.cores = fresh.cores;
+    meta.upgrades = fresh.upgrades;
+    meta.towers = fresh.towers;
+    meta.factory = fresh.factory;
+    activeTowerPicker = null;
+    selectedPlanetId = 'p1';
+    activeFactoryTab = 'machines';
+    activeMineTab = 'planet';
+    resetFactoryDraft();
+    saveMeta();
+    applyBaseStats();
+    updateHUD();
+    refreshCores();
+    if (state === STATE.SHOP) renderShop();
+    if (state === STATE.TOWERS) renderTowers();
+    if (state === STATE.FACTORY) renderFactory();
+    if (state === STATE.MINE) renderMine();
+}
+
 function setTestingMode(enabled) {
     testingMode = Boolean(enabled);
     try {
@@ -678,6 +795,7 @@ function setTestingMode(enabled) {
     }
     activeTowerPicker = null;
     resetConfirmArmed = false;
+    clearMenuResetState();
     resetFactoryDraft();
     meta = loadMeta(testingMode);
     syncPreferenceToggles();
@@ -687,6 +805,7 @@ function setTestingMode(enabled) {
     if (state === STATE.SHOP) renderShop();
     if (state === STATE.TOWERS) renderTowers();
     if (state === STATE.FACTORY) renderFactory();
+    if (state === STATE.MINE) renderMine();
     if (state === STATE.SETTINGS) renderSettingsView();
 }
 
@@ -696,31 +815,26 @@ function metaLevel(id) {
 
 function metaCostAt(upgrade, level) {
     if (upgrade.costMult) {
-        return Math.round(upgrade.baseCost * Math.pow(upgrade.costMult, level));
+        const raw = upgrade.baseCost * Math.pow(upgrade.costMult, level);
+        return Number.isFinite(raw) ? Math.round(raw) : Infinity;
     }
     const growth = upgrade.costGrowth || 1;
     const step = upgrade.stepCost || 0;
-    return Math.round(upgrade.baseCost * Math.pow(growth, level) + step * level);
+    const raw = upgrade.baseCost * Math.pow(growth, level) + step * level;
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 function bulkPurchaseInfo(upgrade, mode) {
     const level = metaLevel(upgrade.id);
-    const remaining = upgrade.max - level;
-    if (remaining <= 0) {
-        return { count: 0, cost: 0, maxed: true, affordable: false };
-    }
 
     if (mode === 'max') {
         let count = 0;
         let total = 0;
-        for (let i = 0; i < remaining; i++) {
+        for (let i = 0; i < 10000; i++) {
             const c = metaCostAt(upgrade, level + i);
-            if (total + c <= meta.cores) {
-                total += c;
-                count += 1;
-            } else {
-                break;
-            }
+            if (!Number.isFinite(c) || total + c > meta.cores) break;
+            total += c;
+            count += 1;
         }
         if (count === 0) {
             return { count: 1, cost: metaCostAt(upgrade, level), maxed: false, affordable: false };
@@ -728,12 +842,17 @@ function bulkPurchaseInfo(upgrade, mode) {
         return { count, cost: total, maxed: false, affordable: true };
     }
 
-    const target = mode === '10' ? Math.min(10, remaining) : 1;
+    const target = mode === '10' ? 10 : 1;
     let total = 0;
     for (let i = 0; i < target; i++) {
-        total += metaCostAt(upgrade, level + i);
+        const c = metaCostAt(upgrade, level + i);
+        if (!Number.isFinite(c)) {
+            total = Infinity;
+            break;
+        }
+        total += c;
     }
-    return { count: target, cost: total, maxed: false, affordable: meta.cores >= total };
+    return { count: target, cost: total, maxed: false, affordable: Number.isFinite(total) && meta.cores >= total };
 }
 
 function refreshCores() {
@@ -741,12 +860,14 @@ function refreshCores() {
     if (els.shopCores) els.shopCores.textContent = meta.cores.toLocaleString();
     if (els.towersCores) els.towersCores.textContent = meta.cores.toLocaleString();
     if (els.factoryCores) els.factoryCores.textContent = meta.cores.toLocaleString();
+    if (els.mineCores) els.mineCores.textContent = meta.cores.toLocaleString();
     if (els.coresText) els.coresText.textContent = `◈ ${meta.cores.toLocaleString()}`;
     refreshFactoryHeader();
+    refreshMineHeader();
 }
 
 function grantWaveCores() {
-    const bounty = 1 + 0.01 * metaLevel('scavenger');
+    const bounty = metaScavengerMult(metaLevel('scavenger'));
     const earned = Math.round((2 + Math.floor(wave * 0.5)) * bounty);
     meta.cores += earned;
     runCores += earned;
@@ -756,16 +877,16 @@ function grantWaveCores() {
 }
 
 function applyBaseStats() {
-    player.damage = BASE_DAMAGE * (1 + 0.02 * metaLevel('damage'));
-    player.fireInterval = BASE_FIRE_INTERVAL / (1 + 0.01 * metaLevel('firerate'));
-    player.pulseSpeed = BASE_PULSE_SPEED * (1 + 0.005 * metaLevel('arrows'));
+    player.damage = BASE_DAMAGE * metaDamageMult(metaLevel('damage'));
+    player.fireInterval = BASE_FIRE_INTERVAL / metaFireRateMult(metaLevel('firerate'));
+    player.pulseSpeed = BASE_PULSE_SPEED * metaVelocityMult(metaLevel('arrows'));
     player.pierce = metaLevel('pierce');
     player.multishot = 1 + metaLevel('multishot');
     player.spread = 0.07;
-    player.regen = 0.25 * metaLevel('regen');
+    player.regen = metaRegenValue(metaLevel('regen'));
     player.cooldown = Math.min(0.3, player.fireInterval);
 
-    wall.max = Math.round(START_WALL_HP * (1 + 0.02 * metaLevel('wall')));
+    wall.max = Math.round(START_WALL_HP * metaWallMult(metaLevel('wall')));
     wall.health = wall.max;
 }
 
@@ -780,27 +901,24 @@ function renderShop() {
     for (const upgrade of META_UPGRADES) {
         const level = metaLevel(upgrade.id);
         const info = bulkPurchaseInfo(upgrade, buyMode);
-        const pct = Math.min(100, (level / upgrade.max) * 100);
-        const disabled = info.maxed || !info.affordable;
+        const pct = Math.min(100, (1 - 1 / (1 + level * 0.08)) * 100);
+        const disabled = !info.affordable;
 
         const card = document.createElement('div');
         card.className = 'shop-card';
         card.dataset.id = upgrade.id;
         card.setAttribute('role', 'button');
         card.tabIndex = disabled ? -1 : 0;
-        if (info.maxed) card.classList.add('maxed');
-        else if (!info.affordable) card.classList.add('is-poor');
+        if (!info.affordable) card.classList.add('is-poor');
         if (disabled) card.classList.add('is-disabled');
 
-        const costLabel = info.maxed
-            ? 'MAX'
-            : `${info.count > 1 ? `+${info.count} · ` : ''}◈ ${info.cost.toLocaleString()}`;
+        const costLabel = `${info.count > 1 ? `+${info.count} · ` : ''}◈ ${info.cost.toLocaleString()}`;
 
         card.innerHTML = `
             <span class="shop-card-top">
                 <span class="shop-icon">${upgrade.icon}</span>
                 <span class="shop-card-right">
-                    <span class="shop-lvl">LVL ${level.toLocaleString()} / ${upgrade.max.toLocaleString()}</span>
+                    <span class="shop-lvl">LVL ${level.toLocaleString()}</span>
                     <button type="button" class="shop-info-btn" aria-label="Details for ${upgrade.name}" title="Upgrade info">i</button>
                 </span>
             </span>
@@ -808,15 +926,13 @@ function renderShop() {
             <span class="shop-desc">${upgrade.blurb}</span>
             <span class="shop-stat">${upgrade.stat(level)}</span>
             <span class="shop-meta">
-                <span class="shop-progress" aria-label="Level ${level} of ${upgrade.max}">
-                    <span class="shop-progress-fill" style="width: ${pct}%"></span>
+                <span class="shop-progress" aria-label="Level ${level}, unlimited">
+                    <span class="shop-progress-fill" style="width: ${pct.toFixed(1)}%"></span>
                 </span>
                 <span class="shop-cost">${costLabel}</span>
             </span>
         `;
-        card.setAttribute('aria-label', info.maxed
-            ? `${upgrade.name}, maxed`
-            : `Buy ${info.count} level${info.count > 1 ? 's' : ''} of ${upgrade.name} for ${info.cost} cores`);
+        card.setAttribute('aria-label', `Buy ${info.count} level${info.count > 1 ? 's' : ''} of ${upgrade.name} for ${info.cost} cores`);
         card.setAttribute('aria-disabled', String(disabled));
 
         const infoBtn = card.querySelector('.shop-info-btn');
@@ -840,13 +956,14 @@ function renderShop() {
 
 function openUpgradeInfo(upgrade) {
     const level = metaLevel(upgrade.id);
+    const milestone = Math.max(10, Math.ceil((level + 1) / 10) * 10);
     els.infoIcon.textContent = upgrade.icon;
     els.infoTitle.textContent = upgrade.name.toUpperCase();
     els.infoDesc.textContent = upgrade.details;
-    els.infoIncrement.textContent = upgrade.increment;
+    els.infoIncrement.textContent = typeof upgrade.increment === 'function' ? upgrade.increment(level) : upgrade.increment;
     els.infoCurrent.textContent = `LVL ${level.toLocaleString()} — ${upgrade.stat(level)}`;
-    els.infoMax.textContent = upgrade.max.toLocaleString();
-    els.infoCapEffect.textContent = upgrade.stat(upgrade.max);
+    els.infoMax.textContent = 'Unlimited (Diminishing Returns)';
+    els.infoCapEffect.textContent = `At LVL ${milestone.toLocaleString()}: ${upgrade.stat(milestone)}`;
     showOverlay(els.infoOverlay);
 }
 
@@ -856,7 +973,7 @@ function closeUpgradeInfo() {
 
 function buyMetaUpgrade(upgrade) {
     const info = bulkPurchaseInfo(upgrade, buyMode);
-    if (info.maxed || !info.affordable || info.count <= 0) return;
+    if (!info.affordable || info.count <= 0) return;
 
     meta.cores -= info.cost;
     meta.upgrades[upgrade.id] = metaLevel(upgrade.id) + info.count;
@@ -869,28 +986,22 @@ function buyMetaUpgrade(upgrade) {
 
 // ---------- Skill Towers Hub ----------
 function towerSkillUpgradeCost(skill, level) {
-    return Math.round(skill.baseCost * Math.pow(skill.costGrowth, level) + skill.stepCost * level);
+    const raw = skill.baseCost * Math.pow(skill.costGrowth, level) + skill.stepCost * level;
+    return Number.isFinite(raw) ? Math.round(raw) : Infinity;
 }
 
 function towerSkillBulkPurchaseInfo(skill, mode) {
     const skState = meta.towers.skills[skill.id];
     const level = skState && skState.unlocked ? skState.level : 0;
-    const remaining = skill.max - level;
-    if (remaining <= 0) {
-        return { count: 0, cost: 0, maxed: true, affordable: false };
-    }
 
     if (mode === 'max') {
         let count = 0;
         let total = 0;
-        for (let i = 0; i < remaining; i++) {
+        for (let i = 0; i < 10000; i++) {
             const c = towerSkillUpgradeCost(skill, level + i);
-            if (total + c <= meta.cores) {
-                total += c;
-                count += 1;
-            } else {
-                break;
-            }
+            if (!Number.isFinite(c) || total + c > meta.cores) break;
+            total += c;
+            count += 1;
         }
         if (count === 0) {
             return { count: 1, cost: towerSkillUpgradeCost(skill, level), maxed: false, affordable: false };
@@ -898,12 +1009,17 @@ function towerSkillBulkPurchaseInfo(skill, mode) {
         return { count, cost: total, maxed: false, affordable: true };
     }
 
-    const target = mode === '10' ? Math.min(10, remaining) : 1;
+    const target = mode === '10' ? 10 : 1;
     let total = 0;
     for (let i = 0; i < target; i++) {
-        total += towerSkillUpgradeCost(skill, level + i);
+        const c = towerSkillUpgradeCost(skill, level + i);
+        if (!Number.isFinite(c)) {
+            total = Infinity;
+            break;
+        }
+        total += c;
     }
-    return { count: target, cost: total, maxed: false, affordable: meta.cores >= total };
+    return { count: target, cost: total, maxed: false, affordable: Number.isFinite(total) && meta.cores >= total };
 }
 
 let activeTowerPicker = null;
@@ -1105,7 +1221,7 @@ function renderTowers() {
         if (unlocked) card.classList.add('unlocked');
 
         const lvlText = unlocked
-            ? `LVL ${level.toLocaleString()} / ${skill.max.toLocaleString()}`
+            ? `LVL ${level.toLocaleString()}`
             : 'LOCKED';
 
         const ownerHtml = eq
@@ -1138,10 +1254,6 @@ function renderTowers() {
             btn.textContent = `Unlock Skill · ◈ ${skill.unlockCost.toLocaleString()}`;
             btn.disabled = meta.cores < skill.unlockCost;
             btn.addEventListener('click', () => unlockTowerSkill(skill));
-        } else if (maxed) {
-            btn.textContent = 'MAX LEVEL';
-            btn.classList.add('is-maxed');
-            btn.disabled = true;
         } else {
             btn.textContent = `Upgrade${info.count > 1 ? ` +${info.count}` : ''} · ◈ ${info.cost.toLocaleString()}`;
             btn.disabled = !info.affordable;
@@ -1264,6 +1376,7 @@ function openSkillInfo(skill) {
     const skState = meta.towers.skills[skill.id];
     const unlocked = skState && skState.unlocked;
     const lvl = unlocked ? skState.level : 0;
+    const milestone = Math.max(10, Math.ceil((lvl + 1) / 10) * 10);
     els.infoIcon.textContent = skill.icon;
     els.infoTitle.textContent = skill.name.toUpperCase();
     els.infoDesc.textContent = skill.details;
@@ -1271,8 +1384,8 @@ function openSkillInfo(skill) {
     els.infoCurrent.textContent = unlocked
         ? `LVL ${lvl.toLocaleString()} — ${skill.stat(lvl)}`
         : `Locked — Base: ${skill.stat(1)}`;
-    els.infoMax.textContent = skill.max.toLocaleString();
-    els.infoCapEffect.textContent = skill.stat(skill.max);
+    els.infoMax.textContent = 'Unlimited (Diminishing Returns)';
+    els.infoCapEffect.textContent = `At LVL ${milestone.toLocaleString()}: ${skill.stat(milestone)}`;
     showOverlay(els.infoOverlay);
 }
 
@@ -1317,7 +1430,9 @@ function updateAim() {
 function fireBurst() {
     const shot = consumeNextFactoryShot(meta.factory);
     const n = player.multishot;
-    const start = aimAngle - player.spread * (n - 1) / 2;
+    const totalFan = Math.min(Math.PI * 0.68, player.spread * (n - 1));
+    const step = n > 1 ? totalFan / (n - 1) : 0;
+    const start = aimAngle - totalFan / 2;
 
     let shotDamage = player.damage;
     let shotPierce = player.pierce;
@@ -1346,7 +1461,7 @@ function fireBurst() {
     }
 
     for (let i = 0; i < n; i++) {
-        const a = start + player.spread * i;
+        const a = start + step * i;
         const sx = origin.x + Math.cos(a) * 20;
         const sy = origin.y + Math.sin(a) * 20;
         pulses.push({
@@ -1468,7 +1583,7 @@ function buildWave(n) {
 }
 
 function spawnCoreDrop(enemy) {
-    const bounty = 1 + 0.01 * metaLevel('scavenger');
+    const bounty = metaScavengerMult(metaLevel('scavenger'));
     const markMult = 1 + (enemy.coreBonus || 0);
     const waveScale = 1 + 0.04 * (wave - 1);
     const exact = enemy.cores * waveScale * bounty * markMult + coreCarry;
@@ -1725,7 +1840,7 @@ function damageSourceMeta(key) {
         return { name: 'Plasma Pulses', color: '#00f0ff' };
     }
     if (key === 'factory') {
-        return { name: 'Factory Rounds', color: '#ff9f43' };
+        return { name: 'Forge Rounds', color: '#ff9f43' };
     }
     const skill = findTowerSkill(key);
     if (skill) {
@@ -1925,8 +2040,635 @@ function closeTowers() {
     refreshCores();
 }
 
+// ---------- 50-Planet Galaxy Mine Hub ----------
+let selectedPlanetId = 'p1';
+let activeMineTab = 'planet';
+let mineBuyMode = '1';
+const galaxyCam = { x: 0, y: 0, zoom: 1.15 };
+const galaxyDrag = { active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 };
+
+const galaxyBgStars = Array.from({ length: 160 }, (_, i) => {
+    const a = i * 2.3999632;
+    const r = 40 + ((i * 73) % 860);
+    return {
+        x: Math.cos(a) * r,
+        y: Math.sin(a) * r,
+        size: 0.9 + (i % 3) * 0.55,
+        alpha: 0.16 + ((i * 19) % 50) / 100
+    };
+});
+
+function refreshMineHeader() {
+    const f = meta.factory;
+    if (!f) return;
+    if (els.mineShipsText) {
+        els.mineShipsText.textContent = `${unlockedPlanetCount(f)} / ${GALAXY_PLANETS.length}`;
+    }
+}
+
+function centerGalaxyOn(x = 0, y = 0, zoom = galaxyCam.zoom) {
+    galaxyCam.x = x;
+    galaxyCam.y = y;
+    galaxyCam.zoom = clamp(zoom, 0.35, 2.4);
+}
+
+function fitAllGalaxy() {
+    const c = els.galaxyCanvas;
+    if (!c) {
+        centerGalaxyOn(0, 0, 0.42);
+        return;
+    }
+    const vw = c.clientWidth || 640;
+    const vh = c.clientHeight || 480;
+    const fitZoom = clamp(Math.min(vw, vh) / 1540, 0.35, 1.3);
+    centerGalaxyOn(0, 0, fitZoom);
+}
+
+function focusNextLockedPlanet() {
+    const f = meta.factory;
+    const nextLocked = nextLockedPlanet(f);
+    const target = nextLocked || GALAXY_PLANETS[GALAXY_PLANETS.length - 1];
+    selectedPlanetId = target.id;
+    activeMineTab = 'planet';
+    centerGalaxyOn(target.x, target.y, Math.max(0.85, galaxyCam.zoom));
+    renderMineSidebar();
+}
+
+function formatShuttleStatus(pDef, pState) {
+    const pct = Math.round((pState.shipDir === 1 ? pState.shipProgress : 1 - pState.shipProgress) * 100);
+    const cargoCap = planetCargoCap(pDef, pState);
+    if (pState.shipDir === -1) {
+        const cargo = Math.round(planetShipCargoTotal(pState));
+        return `Returning · ${pct}% · ${cargo}/${cargoCap}`;
+    }
+    return `Outbound · ${pct}%`;
+}
+
+function drawGalaxyMap() {
+    const c = els.galaxyCanvas;
+    if (!c || state !== STATE.MINE) return;
+    const vw = c.clientWidth;
+    const vh = c.clientHeight;
+    if (!vw || !vh) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(vw * dpr);
+    const targetH = Math.round(vh * dpr);
+    if (c.width !== targetW || c.height !== targetH) {
+        c.width = targetW;
+        c.height = targetH;
+    }
+
+    const gctx = c.getContext('2d');
+    if (!gctx) return;
+
+    gctx.save();
+    gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gctx.clearRect(0, 0, vw, vh);
+
+    gctx.translate(vw / 2, vh / 2);
+    gctx.scale(galaxyCam.zoom, galaxyCam.zoom);
+    gctx.translate(-galaxyCam.x, -galaxyCam.y);
+
+    // Background stars
+    for (const st of galaxyBgStars) {
+        gctx.fillStyle = `rgba(180, 228, 255, ${st.alpha})`;
+        gctx.fillRect(st.x, st.y, st.size, st.size);
+    }
+
+    // Concentric sector rings
+    const ringRadii = [150, 300, 450, 600, 740];
+    gctx.lineWidth = 1 / galaxyCam.zoom;
+    for (const rr of ringRadii) {
+        gctx.strokeStyle = 'rgba(0, 240, 255, 0.09)';
+        gctx.beginPath();
+        gctx.arc(0, 0, rr, 0, Math.PI * 2);
+        gctx.stroke();
+    }
+
+    const f = meta.factory;
+    const nowSec = performance.now() * 0.001;
+    const nextPlanet = nextLockedPlanet(f);
+
+    // Route lines from Mothership to unlocked planets (plus selected locked planet preview)
+    for (const pDef of GALAXY_PLANETS) {
+        const pState = f.planets[pDef.id];
+        const isSelected = pDef.id === selectedPlanetId;
+        if (!pState.unlocked && !isSelected) continue;
+
+        gctx.save();
+        gctx.strokeStyle = pState.unlocked
+            ? hexToRgba(pDef.ores[0].color, isSelected ? 0.52 : 0.24)
+            : 'rgba(130, 170, 210, 0.22)';
+        gctx.lineWidth = (isSelected ? 1.8 : 1.1) / galaxyCam.zoom;
+        if (!pState.unlocked) {
+            gctx.setLineDash([6 / galaxyCam.zoom, 6 / galaxyCam.zoom]);
+        }
+        gctx.beginPath();
+        gctx.moveTo(0, 0);
+        gctx.lineTo(pDef.x, pDef.y);
+        gctx.stroke();
+        gctx.restore();
+    }
+
+    // 50 Planets (locked planets conceal resource colors until unlocked)
+    for (const pDef of GALAXY_PLANETS) {
+        const pState = f.planets[pDef.id];
+        const isSelected = pDef.id === selectedPlanetId;
+        const isNext = Boolean(nextPlanet && nextPlanet.id === pDef.id);
+        const r = pDef.visualRadius;
+
+        gctx.save();
+        gctx.translate(pDef.x, pDef.y);
+
+        if (isSelected) {
+            const pulse = 1 + Math.sin(nowSec * 4.5) * 0.08;
+            gctx.strokeStyle = '#00f0ff';
+            gctx.lineWidth = 2.2 / galaxyCam.zoom;
+            gctx.beginPath();
+            gctx.arc(0, 0, (r + 7) * pulse, 0, Math.PI * 2);
+            gctx.stroke();
+        }
+
+        if (pState.unlocked) {
+            const primaryColor = pDef.ores[0].color;
+            // Planet body
+            gctx.shadowColor = primaryColor;
+            gctx.shadowBlur = isSelected ? 18 : 10;
+            gctx.fillStyle = hexToRgba(primaryColor, 0.26);
+            gctx.beginPath();
+            gctx.arc(0, 0, r, 0, Math.PI * 2);
+            gctx.fill();
+
+            // Multi-ore composition ring (1 to 3 ore arcs)
+            let startAng = -Math.PI / 2;
+            gctx.shadowBlur = 0;
+            gctx.lineWidth = 2.6;
+            for (const o of pDef.ores) {
+                const span = (o.weight / 100) * Math.PI * 2;
+                gctx.strokeStyle = o.color;
+                gctx.beginPath();
+                gctx.arc(0, 0, r, startAng, startAng + span);
+                gctx.stroke();
+                startAng += span;
+            }
+
+            // Surface stockpile fill arc outside ring if ore is waiting
+            const bufFill = clamp(planetTotalBuffer(pState) / Math.max(1, planetBufferCap(pDef, pState)), 0, 1);
+            if (bufFill > 0.02) {
+                gctx.strokeStyle = '#7dff5a';
+                gctx.lineWidth = 1.8;
+                gctx.beginPath();
+                gctx.arc(0, 0, r + 3.5, -Math.PI / 2, -Math.PI / 2 + bufFill * Math.PI * 2);
+                gctx.stroke();
+            }
+        } else {
+            const canUnlockNow = isNext && meta.cores >= pDef.unlockCost;
+            gctx.fillStyle = 'rgba(10, 18, 34, 0.90)';
+            gctx.strokeStyle = canUnlockNow
+                ? 'rgba(255, 225, 77, 0.90)'
+                : (isNext ? 'rgba(140, 195, 235, 0.72)' : 'rgba(95, 128, 162, 0.34)');
+            gctx.lineWidth = (canUnlockNow || isNext ? 1.8 : 1.1) / galaxyCam.zoom;
+            gctx.setLineDash([4 / galaxyCam.zoom, 3 / galaxyCam.zoom]);
+            gctx.beginPath();
+            gctx.arc(0, 0, r, 0, Math.PI * 2);
+            gctx.fill();
+            gctx.stroke();
+
+            if (galaxyCam.zoom >= 0.75 || isSelected || isNext) {
+                gctx.setLineDash([]);
+                gctx.font = `700 ${Math.max(8, Math.round(r * 1.05))}px Orbitron, sans-serif`;
+                gctx.textAlign = 'center';
+                gctx.textBaseline = 'middle';
+                gctx.fillStyle = canUnlockNow ? '#ffe14d' : 'rgba(145, 182, 214, 0.65)';
+                gctx.fillText('?', 0, 0.5);
+            }
+        }
+
+        // Planet label
+        if (galaxyCam.zoom >= 0.72 || isSelected || pState.unlocked || isNext) {
+            const fontSize = Math.max(9.5, 11 / Math.max(0.65, galaxyCam.zoom));
+            gctx.font = `700 ${fontSize.toFixed(1)}px Orbitron, sans-serif`;
+            gctx.textAlign = 'center';
+            gctx.textBaseline = 'top';
+            gctx.fillStyle = pState.unlocked
+                ? '#eaf9ff'
+                : (isNext ? 'rgba(220, 240, 255, 0.88)' : 'rgba(145, 178, 206, 0.55)');
+            const label = galaxyCam.zoom >= 0.9 || isSelected || isNext ? `#${pDef.number} ${pDef.name}` : `#${pDef.number}`;
+            gctx.fillText(label, 0, r + 6);
+        }
+
+        gctx.restore();
+    }
+
+    // Resource shuttles flying back and forth between unlocked planets and Mothership
+    for (const pDef of GALAXY_PLANETS) {
+        const pState = f.planets[pDef.id];
+        if (!pState.unlocked) continue;
+
+        const sx = pDef.x * pState.shipProgress;
+        const sy = pDef.y * pState.shipProgress;
+        const heading = pState.shipDir === 1
+            ? Math.atan2(pDef.y, pDef.x)
+            : Math.atan2(-pDef.y, -pDef.x);
+        const hasCargo = pState.shipDir === -1 && planetShipCargoTotal(pState) > 0.2;
+        const shipColor = hasCargo ? '#7dff5a' : '#00f0ff';
+
+        gctx.save();
+        gctx.translate(sx, sy);
+        gctx.rotate(heading);
+
+        // Thruster exhaust tail
+        gctx.strokeStyle = hexToRgba(shipColor, 0.65);
+        gctx.lineWidth = 2;
+        gctx.beginPath();
+        gctx.moveTo(-6, 0);
+        gctx.lineTo(-13, 0);
+        gctx.stroke();
+
+        // Shuttle hull
+        gctx.fillStyle = shipColor;
+        gctx.shadowColor = shipColor;
+        gctx.shadowBlur = hasCargo ? 10 : 6;
+        gctx.beginPath();
+        gctx.moveTo(7, 0);
+        gctx.lineTo(-5, -4.2);
+        gctx.lineTo(-3, 0);
+        gctx.lineTo(-5, 4.2);
+        gctx.closePath();
+        gctx.fill();
+        gctx.restore();
+    }
+
+    // Mothership at Galaxy Center (0, 0)
+    gctx.save();
+    const beaconPulse = 1 + Math.sin(nowSec * 3.0) * 0.08;
+    gctx.strokeStyle = 'rgba(0, 240, 255, 0.32)';
+    gctx.lineWidth = 1.5;
+    gctx.beginPath();
+    gctx.arc(0, 0, 32 * beaconPulse, 0, Math.PI * 2);
+    gctx.stroke();
+
+    gctx.shadowColor = '#00f0ff';
+    gctx.shadowBlur = 18;
+    gctx.fillStyle = 'rgba(10, 28, 48, 0.96)';
+    gctx.strokeStyle = '#00f0ff';
+    gctx.lineWidth = 2.4;
+    gctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+        const px = Math.cos(a) * 22;
+        const py = Math.sin(a) * 22;
+        if (i === 0) gctx.moveTo(px, py);
+        else gctx.lineTo(px, py);
+    }
+    gctx.closePath();
+    gctx.fill();
+    gctx.stroke();
+
+    gctx.fillStyle = '#ffe14d';
+    gctx.shadowColor = '#ffe14d';
+    gctx.shadowBlur = 12;
+    gctx.beginPath();
+    gctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    gctx.fill();
+
+    gctx.shadowBlur = 0;
+    gctx.font = '700 10px Orbitron, sans-serif';
+    gctx.textAlign = 'center';
+    gctx.textBaseline = 'top';
+    gctx.fillStyle = '#eaf9ff';
+    gctx.fillText('MOTHERSHIP', 0, 26);
+    gctx.restore();
+
+    gctx.restore();
+}
+
+function updateMineLiveUI() {
+    if (!els.mineSidebarBody || state !== STATE.MINE) return;
+    refreshMineHeader();
+    const f = meta.factory;
+
+    if (activeMineTab === 'planet') {
+        const pDef = findPlanet(selectedPlanetId) || GALAXY_PLANETS[0];
+        const pState = f.planets[pDef.id];
+        if (pState.unlocked) {
+            const bufCap = planetBufferCap(pDef, pState);
+            for (const o of pDef.ores) {
+                const el = els.mineSidebarBody.querySelector(`[data-live-pbuf="${o.id}"]`);
+                if (el) el.textContent = `${(pState.buffer[o.id] || 0).toFixed(1)} waiting`;
+            }
+            const totalEl = els.mineSidebarBody.querySelector('[data-live-pbuf-total]');
+            if (totalEl) {
+                totalEl.textContent = `${planetTotalBuffer(pState).toFixed(1)} / ${bufCap}`;
+            }
+            const shipEl = els.mineSidebarBody.querySelector('[data-live-ship-status]');
+            if (shipEl) {
+                shipEl.textContent = formatShuttleStatus(pDef, pState);
+            }
+        }
+    } else if (activeMineTab === 'ores') {
+        for (const ore of ORE_TIERS) {
+            const el = els.mineSidebarBody.querySelector(`[data-live-vault="${ore.id}"]`);
+            if (el) el.textContent = Math.floor(f.ores[ore.id] || 0).toLocaleString();
+        }
+    }
+}
+
+function unlockSelectedPlanet(planetId) {
+    const pDef = findPlanet(planetId);
+    const pState = pDef ? meta.factory.planets[planetId] : null;
+    if (!pDef || !pState || pState.unlocked) return;
+    if (!isPlanetUnlockable(meta.factory, planetId)) return;
+    if (meta.cores < pDef.unlockCost) return;
+
+    meta.cores -= pDef.unlockCost;
+    pState.unlocked = true;
+    pState.shipProgress = 0.06;
+    pState.shipDir = 1;
+    syncUnlockedFamiliesFromPlanets(meta.factory);
+    saveMeta();
+    refreshCores();
+    updateHUD();
+    renderMineSidebar();
+}
+
+function upgradePlanetStat(planetId, statKey) {
+    const pDef = findPlanet(planetId);
+    const pState = pDef ? meta.factory.planets[planetId] : null;
+    if (!pDef || !pState || !pState.unlocked) return;
+
+    const info = planetBulkUpgradeInfo(pDef, pState, statKey, mineBuyMode, meta.cores);
+    if (!info.affordable || info.count <= 0) return;
+
+    meta.cores -= info.cost;
+    pState[statKey] = (pState[statKey] || 1) + info.count;
+    saveMeta();
+    refreshCores();
+    updateHUD();
+    renderMineSidebar();
+}
+
+function renderMineSidebar() {
+    refreshCores();
+    for (const tabBtn of els.mineTabs) {
+        const isActive = tabBtn.dataset.mineTab === activeMineTab;
+        tabBtn.classList.toggle('active', isActive);
+        tabBtn.setAttribute('aria-selected', String(isActive));
+    }
+    if (!els.mineSidebarBody) return;
+
+    const f = meta.factory;
+    const nextPlanet = nextLockedPlanet(f);
+
+    if (activeMineTab === 'roster') {
+        const rows = GALAXY_PLANETS.map((pDef) => {
+            const pState = f.planets[pDef.id];
+            const isSelected = pDef.id === selectedPlanetId;
+            const isNext = Boolean(nextPlanet && nextPlanet.id === pDef.id);
+            const subText = pState.unlocked
+                ? `${pDef.distanceAU} AU · ${pDef.ores.map(o => `T${o.tier} ${o.weight}%`).join(' · ')}`
+                : `${pDef.distanceAU} AU · Uncharted resources${isNext ? ' · Next' : ''}`;
+            const rightText = pState.unlocked
+                ? `M${pState.mineLv} · S${pState.speedLv} · C${pState.cargoLv}`
+                : (isNext ? `◈ ${pDef.unlockCost.toLocaleString()}` : `Req #${pDef.number - 1}`);
+            return `
+                <button type="button" class="planet-roster-row ${isSelected ? 'is-selected' : ''} ${pState.unlocked ? '' : 'is-locked'}" data-select-planet="${pDef.id}">
+                    <span class="planet-roster-main">
+                        <span class="planet-roster-title">#${pDef.number} ${pDef.name}</span>
+                        <span class="planet-roster-sub">${subText}</span>
+                    </span>
+                    <span class="planet-roster-right">${rightText}</span>
+                </button>
+            `;
+        }).join('');
+
+        els.mineSidebarBody.innerHTML = `<div class="planet-roster-list">${rows}</div>`;
+        for (const btn of els.mineSidebarBody.querySelectorAll('[data-select-planet]')) {
+            btn.addEventListener('click', () => {
+                selectedPlanetId = btn.dataset.selectPlanet;
+                const pDef = findPlanet(selectedPlanetId);
+                if (pDef) {
+                    centerGalaxyOn(pDef.x, pDef.y, Math.max(0.85, galaxyCam.zoom));
+                }
+                activeMineTab = 'planet';
+                renderMineSidebar();
+            });
+        }
+        return;
+    }
+
+    if (activeMineTab === 'ores') {
+        const rows = ORE_TIERS.map((ore) => {
+            const sys = findSystem(ore.family);
+            const stock = Math.floor(f.ores[ore.id] || 0);
+            return `
+                <div class="ore-vault-row">
+                    <div class="planet-ore-left">
+                        <span class="planet-ore-swatch" style="background:${ore.color};box-shadow:0 0 8px ${ore.color};"></span>
+                        <div class="planet-roster-main">
+                            <span class="planet-roster-title">Tier ${ore.tier} · ${ore.name}</span>
+                            <span class="planet-roster-sub">${sys ? sys.metalName : ore.family} · ×${ore.refineRatio} raw yield</span>
+                        </div>
+                    </div>
+                    <span class="ore-vault-stock" data-live-vault="${ore.id}">${stock.toLocaleString()}</span>
+                </div>
+            `;
+        }).join('');
+        els.mineSidebarBody.innerHTML = `<div class="ore-vault-list">${rows}</div>`;
+        return;
+    }
+
+    // Default tab: Selected Planet Inspector + 3 Upgrades
+    const pDef = findPlanet(selectedPlanetId) || GALAXY_PLANETS[0];
+    const pState = f.planets[pDef.id];
+    const mineRate = planetMineRate(pDef, pState);
+    const shipSpeed = planetShipSpeed(pDef, pState);
+    const cargoCap = planetCargoCap(pDef, pState);
+    const roundTrip = planetRoundTripTime(pDef, pState);
+    const shippedPerSec = planetShippedPerSec(pDef, pState);
+    const bufCap = planetBufferCap(pDef, pState);
+
+    if (!pState.unlocked) {
+        const isNext = isPlanetUnlockable(f, pDef.id);
+        const canUnlock = isNext && meta.cores >= pDef.unlockCost;
+        const prevPlanet = findPlanet(`p${pDef.number - 1}`);
+        const btnLabel = isNext
+            ? `Unlock Planet · ◈ ${pDef.unlockCost.toLocaleString()}`
+            : `Unlock #${pDef.number - 1} ${prevPlanet ? prevPlanet.name : ''} First (◈ ${pDef.unlockCost.toLocaleString()})`;
+
+        els.mineSidebarBody.innerHTML = `
+            <div class="planet-header-block">
+                <div class="planet-title-row">
+                    <span class="planet-title-name">#${pDef.number} ${pDef.name}</span>
+                    <span class="planet-upgrade-lv" style="color:${isNext ? 'var(--yellow)' : 'var(--muted)'};">${isNext ? 'Next Unlock' : 'Locked'}</span>
+                </div>
+                <div class="planet-meta-line">
+                    <span>${pDef.distanceAU} AU from Mothership</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Unknown Resources</span>
+                </div>
+            </div>
+
+            <div class="planet-ore-list">
+                <div class="planet-ore-row">
+                    <div class="planet-ore-left">
+                        <span class="planet-ore-swatch" style="background:#5a7896;"></span>
+                        <span class="planet-ore-name">Uncharted Resource Veins</span>
+                    </div>
+                    <span class="planet-ore-right">Unlock to scan</span>
+                </div>
+            </div>
+
+            <div class="planet-unlock-box">
+                <div class="planet-logistics-grid">
+                    <div class="planet-log-item"><label>BASE MINE</label><span>${mineRate.toFixed(2)}/s</span></div>
+                    <div class="planet-log-item"><label>BASE SHUTTLE</label><span>${shipSpeed.toFixed(2)} AU/s</span></div>
+                    <div class="planet-log-item"><label>BASE CARGO</label><span>${cargoCap}</span></div>
+                    <div class="planet-log-item"><label>ROUND TRIP</label><span>${roundTrip.toFixed(1)}s</span></div>
+                </div>
+                <button id="btn-unlock-planet" type="button" class="tower-action-btn" ${canUnlock ? '' : 'disabled'}>
+                    ${btnLabel}
+                </button>
+            </div>
+        `;
+        const unlockBtn = els.mineSidebarBody.querySelector('#btn-unlock-planet');
+        if (unlockBtn) {
+            unlockBtn.addEventListener('click', () => unlockSelectedPlanet(pDef.id));
+        }
+        return;
+    }
+
+    const oresHtml = pDef.ores.map((o) => {
+        const shareRate = mineRate * (o.weight / 100);
+        const buffered = (pState.buffer[o.id] || 0).toFixed(1);
+        return `
+            <div class="planet-ore-row">
+                <div class="planet-ore-left">
+                    <span class="planet-ore-swatch" style="background:${o.color};box-shadow:0 0 8px ${o.color};"></span>
+                    <span class="planet-ore-name">T${o.tier} ${o.name} · ${o.weight}%</span>
+                </div>
+                <span class="planet-ore-right"><span data-live-pbuf="${o.id}">${buffered} waiting</span> · +${shareRate.toFixed(2)}/s</span>
+            </div>
+        `;
+    }).join('');
+
+    const bottleneck = mineRate > shippedPerSec * 1.05 ? 'Upgrade Ship / Cargo' : 'Mining Balanced';
+
+    const nextMineState = { ...pState, mineLv: pState.mineLv + 1 };
+    const nextSpeedState = { ...pState, speedLv: pState.speedLv + 1 };
+    const nextCargoState = { ...pState, cargoLv: pState.cargoLv + 1 };
+
+    const mineBulk = planetBulkUpgradeInfo(pDef, pState, 'mineLv', mineBuyMode, meta.cores);
+    const speedBulk = planetBulkUpgradeInfo(pDef, pState, 'speedLv', mineBuyMode, meta.cores);
+    const cargoBulk = planetBulkUpgradeInfo(pDef, pState, 'cargoLv', mineBuyMode, meta.cores);
+
+    const modeButtons = ['1', '10', 'max'].map(m => (
+        `<button type="button" class="buy-mode-btn ${mineBuyMode === m ? 'active' : ''}" data-mine-buy-mode="${m}">${m === 'max' ? 'MAX' : `${m}×`}</button>`
+    )).join('');
+
+    const upgradeCard = (title, statKey, lv, desc, bulk) => `
+        <div class="planet-upgrade-card">
+            <div class="planet-upgrade-top">
+                <span class="planet-upgrade-title">${title}</span>
+                <span class="planet-upgrade-lv">Lv ${lv.toLocaleString()}</span>
+            </div>
+            <div class="planet-upgrade-stat">${desc}</div>
+            <button type="button" class="tower-action-btn" data-planet-up="${statKey}" ${!bulk.affordable ? 'disabled' : ''}>
+                Upgrade +${bulk.count} · ◈ ${bulk.cost.toLocaleString()}
+            </button>
+        </div>
+    `;
+
+    els.mineSidebarBody.innerHTML = `
+        <div class="planet-header-block">
+            <div class="planet-title-row">
+                <span class="planet-title-name">#${pDef.number} ${pDef.name}</span>
+                <span class="planet-upgrade-lv" style="color:var(--lime);">Active</span>
+            </div>
+            <div class="planet-meta-line">
+                <span>${pDef.distanceAU} AU</span>
+                <span aria-hidden="true">·</span>
+                <span>${bottleneck}</span>
+            </div>
+        </div>
+
+        <div class="planet-ore-list">${oresHtml}</div>
+
+        <div class="planet-logistics-grid">
+            <div class="planet-log-item"><label>MINED / SEC</label><span>${mineRate.toFixed(2)}/s</span></div>
+            <div class="planet-log-item"><label>SHIPPED / SEC</label><span>${shippedPerSec.toFixed(2)}/s</span></div>
+            <div class="planet-log-item"><label>SHUTTLE</label><span data-live-ship-status>${formatShuttleStatus(pDef, pState)}</span></div>
+            <div class="planet-log-item"><label>SURFACE STOCK</label><span data-live-pbuf-total>${planetTotalBuffer(pState).toFixed(1)} / ${bufCap}</span></div>
+        </div>
+
+        <div class="planet-upgrade-toolbar">
+            <span class="towers-section-title">PLANET UPGRADES</span>
+            <div class="buy-mode-group" role="group" aria-label="Planet upgrade quantity">${modeButtons}</div>
+        </div>
+
+        <div class="planet-upgrades-list">
+            ${upgradeCard(
+                'Mining Speed',
+                'mineLv',
+                pState.mineLv,
+                `${mineRate.toFixed(2)}/s → ${planetMineRate(pDef, nextMineState).toFixed(2)}/s`,
+                mineBulk
+            )}
+            ${upgradeCard(
+                'Ship Travel Speed',
+                'speedLv',
+                pState.speedLv,
+                `${shipSpeed.toFixed(2)} → ${planetShipSpeed(pDef, nextSpeedState).toFixed(2)} AU/s (${planetRoundTripTime(pDef, nextSpeedState).toFixed(1)}s trip)`,
+                speedBulk
+            )}
+            ${upgradeCard(
+                'Shuttle Cargo Capacity',
+                'cargoLv',
+                pState.cargoLv,
+                `${cargoCap} → ${planetCargoCap(pDef, nextCargoState)} / trip`,
+                cargoBulk
+            )}
+        </div>
+    `;
+
+    for (const btn of els.mineSidebarBody.querySelectorAll('[data-mine-buy-mode]')) {
+        btn.addEventListener('click', () => {
+            mineBuyMode = btn.dataset.mineBuyMode || '1';
+            renderMineSidebar();
+        });
+    }
+
+    for (const btn of els.mineSidebarBody.querySelectorAll('[data-planet-up]')) {
+        btn.addEventListener('click', () => {
+            upgradePlanetStat(pDef.id, btn.dataset.planetUp);
+        });
+    }
+}
+
+function renderMine() {
+    renderMineSidebar();
+    drawGalaxyMap();
+}
+
+function openMine() {
+    if (state !== STATE.MENU) return;
+    state = STATE.MINE;
+    els.menu.classList.add('hidden');
+    showOverlay(els.mineOverlay);
+    renderMine();
+}
+
+function closeMine() {
+    if (state !== STATE.MINE) return;
+    state = STATE.MENU;
+    els.mineOverlay.classList.add('hidden');
+    showOverlay(els.menu);
+    refreshCores();
+}
+
 // ---------- Plasma Factory Hub ----------
-let activeFactoryTab = 'systems';
+let activeFactoryTab = 'machines';
 let factorySaveClock = 0;
 let factoryUiClock = 0;
 const factoryDraft = {
@@ -1955,32 +2697,26 @@ function refreshFactoryHeader() {
         els.factoryMagText.textContent = `${stock} / ${cap}`;
     }
     if (els.factoryTierLabel) {
-        els.factoryTierLabel.textContent = `FACTORY T${f.tier} · HOME TIER ${FACTORY_CONFIG.homeStarTier}`;
+        els.factoryTierLabel.textContent = `FORGE T${f.tier} · HOME TIER ${FACTORY_CONFIG.homeStarTier}`;
     }
     if (els.btnFactoryTierUp) {
         const cost = factoryTierUpgradeCost(f.tier);
-        if (f.tier >= FACTORY_CONFIG.maxFactoryTier) {
-            els.btnFactoryTierUp.textContent = `Factory T${f.tier} MAX`;
-            els.btnFactoryTierUp.disabled = true;
-            els.btnFactoryTierUp.classList.add('is-maxed');
-        } else {
-            els.btnFactoryTierUp.textContent = `Factory T${f.tier + 1} · ◈ ${cost.toLocaleString()}`;
-            els.btnFactoryTierUp.disabled = meta.cores < cost;
-            els.btnFactoryTierUp.classList.remove('is-maxed');
-        }
+        els.btnFactoryTierUp.textContent = `Forge T${f.tier + 1} · ◈ ${cost.toLocaleString()}`;
+        els.btnFactoryTierUp.disabled = !Number.isFinite(cost) || meta.cores < cost;
+        els.btnFactoryTierUp.classList.remove('is-maxed');
     }
     if (els.btnFactoryMagUp) {
         const magCost = magazineUpgradeCost(f.magLevel || 0);
-        els.btnFactoryMagUp.textContent = `+${FACTORY_CONFIG.magazineCapStep} Mag · ◈ ${magCost.toLocaleString()}`;
-        els.btnFactoryMagUp.disabled = meta.cores < magCost;
+        const gain = nextMagazineGain(f);
+        els.btnFactoryMagUp.textContent = `+${gain} Mag · ◈ ${magCost.toLocaleString()}`;
+        els.btnFactoryMagUp.disabled = !Number.isFinite(magCost) || meta.cores < magCost;
     }
 }
 
 function upgradeFactoryTier() {
     const f = meta.factory;
-    if (f.tier >= FACTORY_CONFIG.maxFactoryTier) return;
     const cost = factoryTierUpgradeCost(f.tier);
-    if (meta.cores < cost) return;
+    if (!Number.isFinite(cost) || meta.cores < cost) return;
     meta.cores -= cost;
     f.tier += 1;
     saveMeta();
@@ -1992,7 +2728,7 @@ function upgradeFactoryTier() {
 function upgradeFactoryMagazine() {
     const f = meta.factory;
     const cost = magazineUpgradeCost(f.magLevel || 0);
-    if (meta.cores < cost) return;
+    if (!Number.isFinite(cost) || meta.cores < cost) return;
     meta.cores -= cost;
     f.magLevel = (f.magLevel || 0) + 1;
     saveMeta();
@@ -2001,215 +2737,712 @@ function upgradeFactoryMagazine() {
     renderFactory();
 }
 
-function machineCycleProgress(machineId) {
-    const f = meta.factory;
-    if (machineId === 'collector') {
-        const anyTapped = STAR_SYSTEMS.some(s => f.systems[s.id]?.tapped);
-        if (!anyTapped) return 0;
-        const speed = machineSpeedMultiplier(f.machines.collector || 1);
-        return ((performance.now() * 0.08 * Math.min(8, speed)) % 100);
+const STAGE_ACCEPTOR_NAMES = {};
+for (const st of MATERIAL_STAGES) {
+    const names = FACTORY_MACHINES.filter(m => m.inputs && m.inputs[st.id]).map(m => m.name);
+    STAGE_ACCEPTOR_NAMES[st.id] = names.length ? names.join(' · ') : 'Finished';
+}
+
+const workbenchState = {
+    selectedSlot: null,
+    feedback: '',
+    feedbackIsError: false,
+    feedbackTimer: null,
+    drag: null,
+    tooltipEl: null,
+    hoveredSlot: null
+};
+
+function clearWorkbenchFeedback() {
+    workbenchState.feedback = '';
+    workbenchState.feedbackIsError = false;
+    if (workbenchState.feedbackTimer) {
+        clearTimeout(workbenchState.feedbackTimer);
+        workbenchState.feedbackTimer = null;
     }
-    const def = FACTORY_MACHINES.find(m => m.id === machineId);
-    if (!def) return 0;
-    const interval = def.baseTime / machineSpeedMultiplier(f.machines[machineId] || 1);
-    const t = f.timers[machineId] || 0;
-    return clamp((t / Math.max(0.01, interval)) * 100, 0, 100);
+}
+
+function showWorkbenchFeedback(msg, isError = false) {
+    clearWorkbenchFeedback();
+    workbenchState.feedback = msg;
+    workbenchState.feedbackIsError = isError;
+    updateWorkbenchHintElement();
+    workbenchState.feedbackTimer = setTimeout(() => {
+        workbenchState.feedback = '';
+        workbenchState.feedbackIsError = false;
+        workbenchState.feedbackTimer = null;
+        updateWorkbenchHintElement();
+    }, 2600);
+}
+
+function stageLabel(stageId) {
+    const st = MATERIAL_STAGES.find(s => s.id === stageId);
+    return st ? st.label : stageId;
+}
+
+function formatCompactCount(n) {
+    const v = Math.floor(n || 0);
+    if (v >= 1000000) return `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (v >= 10000) return `${(v / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return String(v);
+}
+
+function materialStageSvg(stageId, color) {
+    const fill = hexToRgba(color, 0.26);
+    const stroke = color;
+    let body = '';
+    switch (stageId) {
+        case 'raw':
+            body = `<polygon points="14,3 23,9 25,19 16,25 6,21 4,11" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/><polyline points="14,3 14,14 25,19" fill="none" stroke="${stroke}" stroke-width="1.5"/><line x1="14" y1="14" x2="6" y2="21" stroke="${stroke}" stroke-width="1.5"/>`;
+            break;
+        case 'crushed':
+            body = `<polygon points="5,19 10,9 15,17" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/><polygon points="13,12 20,5 24,14" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/><polygon points="12,24 19,17 25,24" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>`;
+            break;
+        case 'ingot':
+            body = `<polygon points="6,11 19,7 24,12 11,16" fill="${hexToRgba(color, 0.4)}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/><polygon points="6,11 11,16 11,22 4,17" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/><polygon points="11,16 24,12 24,18 11,22" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>`;
+            break;
+        case 'alloy':
+            body = `<polygon points="14,3 24,9 24,19 14,25 4,19 4,9" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/><polygon points="14,8 19,11 19,17 14,20 9,17 9,11" fill="${hexToRgba(color, 0.45)}" stroke="${stroke}" stroke-width="1.5"/>`;
+            break;
+        case 'sheet':
+            body = `<polygon points="5,8 23,6 21,20 3,22" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/><line x1="8" y1="13" x2="18" y2="12" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round"/>`;
+            break;
+        case 'plate':
+            body = `<polygon points="6,5 22,5 24,7 24,21 22,23 6,23 4,21 4,7" fill="${fill}" stroke="${stroke}" stroke-width="2"/><circle cx="8" cy="9" r="1.2" fill="${stroke}"/><circle cx="20" cy="9" r="1.2" fill="${stroke}"/><circle cx="8" cy="19" r="1.2" fill="${stroke}"/><circle cx="20" cy="19" r="1.2" fill="${stroke}"/>`;
+            break;
+        case 'rod':
+            body = `<line x1="6" y1="22" x2="22" y2="6" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="22" x2="22" y2="6" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.4" stroke-linecap="round"/>`;
+            break;
+        case 'blank':
+            body = `<path d="M14 4 A10 10 0 1 1 5.4 19 L11 15.5 L11 12.5 L5.4 9 A10 10 0 0 1 14 4 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>`;
+            break;
+        case 'edge':
+            body = `<polygon points="4,22 23,6 21,15 11,23" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/><line x1="8" y1="20" x2="20" y2="9" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.2"/>`;
+            break;
+        case 'core':
+        default:
+            body = `<circle cx="14" cy="14" r="9.5" fill="${fill}" stroke="${stroke}" stroke-width="2"/><polygon points="14,7 20,14 14,21 8,14" fill="${hexToRgba(color, 0.55)}" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.3"/>`;
+            break;
+    }
+    return `<svg viewBox="0 0 28 28" aria-hidden="true">${body}</svg>`;
+}
+
+function getWorkbenchHintText() {
+    if (workbenchState.feedback) {
+        return { text: workbenchState.feedback, cls: workbenchState.feedbackIsError ? 'is-error' : 'is-selected' };
+    }
+    const selIdx = workbenchState.selectedSlot;
+    if (Number.isInteger(selIdx)) {
+        const slot = meta.factory?.workbenchSlots?.[selIdx];
+        const sys = slot ? findSystem(slot.systemId) : null;
+        if (slot && sys && slot.qty > 0) {
+            return {
+                text: `${sys.metalName} · ${stageLabel(slot.stageId)} (${slot.qty.toLocaleString()})`,
+                cls: 'is-selected'
+            };
+        }
+    }
+    return {
+        text: 'Hover items for details · Drag to split or process in a machine.',
+        cls: ''
+    };
+}
+
+function updateWorkbenchHintElement() {
+    if (!els.factoryBody) return;
+    const hintEl = els.factoryBody.querySelector('[data-wb-hint]');
+    if (!hintEl) return;
+    const info = getWorkbenchHintText();
+    hintEl.textContent = info.text;
+    hintEl.classList.remove('is-error', 'is-selected');
+    if (info.cls) hintEl.classList.add(info.cls);
+}
+
+function hideWorkbenchTooltip() {
+    workbenchState.hoveredSlot = null;
+    if (workbenchState.tooltipEl && workbenchState.tooltipEl.parentNode) {
+        workbenchState.tooltipEl.parentNode.removeChild(workbenchState.tooltipEl);
+    }
+    workbenchState.tooltipEl = null;
+}
+
+function showWorkbenchTooltip(slotIndex, anchorEl) {
+    if (workbenchState.drag?.active || state !== STATE.FACTORY) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    const slot = meta.factory?.workbenchSlots?.[slotIndex];
+    if (!slot || slot.qty <= 0) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    const sys = findSystem(slot.systemId);
+    if (!sys) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    workbenchState.hoveredSlot = slotIndex;
+
+    let tip = workbenchState.tooltipEl;
+    if (!tip) {
+        tip = document.createElement('div');
+        tip.className = 'wb-hover-tooltip';
+        document.body.appendChild(tip);
+        workbenchState.tooltipEl = tip;
+    }
+    const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
+    tip.style.borderColor = hexToRgba(sys.color, 0.65);
+    tip.innerHTML = `
+        <span class="wb-tooltip-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
+        <div class="wb-tooltip-body">
+            <div class="wb-tooltip-title" style="color:${iconColor};">${sys.metalName} · ${stageLabel(slot.stageId)}</div>
+            <div class="wb-tooltip-meta">Count: ${slot.qty.toLocaleString()}</div>
+            <div class="wb-tooltip-target">${STAGE_ACCEPTOR_NAMES[slot.stageId] || 'Finished material'}</div>
+        </div>
+    `;
+
+    const slotRect = anchorEl.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const left = clamp(slotRect.left + slotRect.width / 2 - tipRect.width / 2, 10, window.innerWidth - tipRect.width - 10);
+    let top = slotRect.top - tipRect.height - 10;
+    if (top < 10) top = slotRect.bottom + 10;
+    tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+}
+
+function computeSplitBubbles(stackQty) {
+    return [
+        { id: '1', label: '1', qty: Math.min(stackQty, 1) },
+        { id: '10', label: '10%', qty: Math.max(1, Math.min(stackQty, Math.round(stackQty * 0.10))) },
+        { id: '50', label: '50%', qty: Math.max(1, Math.min(stackQty, Math.round(stackQty * 0.50))) },
+        { id: 'all', label: 'All', qty: stackQty }
+    ];
+}
+
+function applyWorkbenchSelectionHighlights() {
+    if (!els.factoryBody) return;
+    const selIdx = workbenchState.selectedSlot;
+    const selSlot = Number.isInteger(selIdx) ? meta.factory?.workbenchSlots?.[selIdx] : null;
+    if (!selSlot || selSlot.qty <= 0) {
+        workbenchState.selectedSlot = null;
+    }
+
+    const activeIdx = workbenchState.selectedSlot;
+    const activeSlot = Number.isInteger(activeIdx) ? meta.factory?.workbenchSlots?.[activeIdx] : null;
+
+    for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+        const idx = Number(tile.dataset.wbSlot);
+        tile.classList.toggle('is-selected', idx === activeIdx);
+    }
+
+    for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
+        const mId = card.dataset.machineCard;
+        if (!activeSlot) {
+            card.classList.remove('is-drop-valid', 'is-drop-invalid', 'is-clickable-target');
+        } else {
+            const check = canAcceptWorkbenchItem(meta.factory, mId, activeSlot.systemId, activeSlot.stageId);
+            card.classList.toggle('is-drop-valid', check.ok);
+            card.classList.toggle('is-drop-invalid', !check.ok);
+            card.classList.toggle('is-clickable-target', check.ok);
+        }
+    }
+    updateWorkbenchHintElement();
+}
+
+function cleanupWorkbenchDrag() {
+    const drag = workbenchState.drag;
+    if (!drag) return;
+    if (drag.ghostEl && drag.ghostEl.parentNode) {
+        drag.ghostEl.parentNode.removeChild(drag.ghostEl);
+    }
+    if (drag.bubblesEl && drag.bubblesEl.parentNode) {
+        drag.bubblesEl.parentNode.removeChild(drag.bubblesEl);
+    }
+    if (els.factoryBody) {
+        for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
+            card.classList.remove('is-drop-hover', 'is-drop-blocked');
+        }
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            tile.classList.remove('is-drag-source', 'is-wb-drop-valid', 'is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
+            const idx = Number(tile.dataset.wbSlot);
+            const slot = meta.factory?.workbenchSlots?.[idx];
+            const qtyEl = tile.querySelector('[data-live-wb-qty]');
+            if (qtyEl && slot) qtyEl.textContent = formatCompactCount(slot.qty);
+        }
+    }
+    workbenchState.drag = null;
+    applyWorkbenchSelectionHighlights();
+}
+
+function refreshDragGhostAndSource(drag) {
+    if (!drag) return;
+    const sys = findSystem(drag.systemId);
+    const iconColor = sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#00f0ff';
+
+    if (drag.ghostEl) {
+        const qtySpan = drag.ghostEl.querySelector('[data-ghost-qty]');
+        if (qtySpan) qtySpan.textContent = formatCompactCount(drag.heldQty);
+    }
+
+    if (drag.bubblesEl) {
+        for (const bEl of drag.bubblesEl.querySelectorAll('[data-wb-bubble]')) {
+            bEl.classList.toggle('is-active', bEl.dataset.wbBubble === drag.bubbleId);
+        }
+    }
+
+    if (els.factoryBody) {
+        const srcTile = els.factoryBody.querySelector(`[data-wb-slot="${drag.slotIndex}"]`);
+        if (srcTile) {
+            const rem = Math.max(0, drag.stackQty - drag.heldQty);
+            const qtyEl = srcTile.querySelector('[data-live-wb-qty]');
+            if (qtyEl) qtyEl.textContent = rem > 0 ? formatCompactCount(rem) : '0';
+        }
+
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            const idx = Number(tile.dataset.wbSlot);
+            if (idx === drag.slotIndex) continue;
+            const dst = meta.factory?.workbenchSlots?.[idx];
+            const isValid = !dst
+                || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)
+                || drag.heldQty === drag.stackQty;
+            tile.classList.toggle('is-wb-drop-valid', isValid);
+        }
+    }
+    void iconColor;
+}
+
+function handleDropSlotToMachine(machineId, slotIndex, qty) {
+    const res = loadWorkbenchSlotIntoMachine(meta.factory, machineId, slotIndex, qty);
+    if (!res.ok) {
+        showWorkbenchFeedback(res.reason || 'Cannot load item here', true);
+        return false;
+    }
+    clearWorkbenchFeedback();
+    const remainSlot = meta.factory.workbenchSlots?.[slotIndex];
+    workbenchState.selectedSlot = remainSlot && remainSlot.qty > 0 ? slotIndex : null;
+    saveMeta();
+    renderFactory();
+    return true;
+}
+
+function handleDropSlotToSlot(fromIdx, toIdx, qty) {
+    const res = moveWorkbenchSlotItems(meta.factory, fromIdx, toIdx, qty);
+    if (!res.ok) {
+        if (!res.noop && res.reason) {
+            showWorkbenchFeedback(res.reason, true);
+        }
+        return false;
+    }
+    clearWorkbenchFeedback();
+    workbenchState.selectedSlot = toIdx;
+    saveMeta();
+    renderFactory();
+    return true;
+}
+
+function updateWorkbenchDragPointer(clientX, clientY) {
+    const drag = workbenchState.drag;
+    if (!drag) return;
+
+    if (!drag.active) {
+        if (Math.hypot(clientX - drag.startX, clientY - drag.startY) < 6) return;
+        drag.active = true;
+        hideWorkbenchTooltip();
+        workbenchState.selectedSlot = drag.slotIndex;
+
+        const sys = findSystem(drag.systemId);
+        const iconColor = sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#00f0ff';
+
+        const ghost = document.createElement('div');
+        ghost.className = 'workbench-ghost';
+        ghost.style.borderColor = sys ? sys.color : '#00f0ff';
+        ghost.innerHTML = `<span class="workbench-ghost-icon">${materialStageSvg(drag.stageId, iconColor)}</span><span data-ghost-qty>${formatCompactCount(drag.heldQty)}</span>`;
+        document.body.appendChild(ghost);
+        drag.ghostEl = ghost;
+
+        // Pop up 4 quantity split bubbles right above the dragged Workbench slot
+        const bubbles = computeSplitBubbles(drag.stackQty);
+        const bar = document.createElement('div');
+        bar.className = 'wb-qty-bubbles';
+        bar.innerHTML = bubbles.map(b => `
+            <div class="wb-qty-bubble ${b.id === drag.bubbleId ? 'is-active' : ''}" data-wb-bubble="${b.id}" data-wb-bubble-qty="${b.qty}">
+                <span class="wb-bubble-label">${b.label}</span>
+                <span class="wb-bubble-count">${formatCompactCount(b.qty)}</span>
+            </div>
+        `).join('');
+        document.body.appendChild(bar);
+        const srcTile = els.factoryBody?.querySelector(`[data-wb-slot="${drag.slotIndex}"]`);
+        const srcRect = srcTile ? srcTile.getBoundingClientRect() : { left: drag.startX - 28, top: drag.startY - 28, width: 56 };
+        const barRect = bar.getBoundingClientRect();
+        const bLeft = clamp(srcRect.left + srcRect.width / 2 - barRect.width / 2, 10, window.innerWidth - barRect.width - 10);
+        const bTop = Math.max(10, srcRect.top - barRect.height - 10);
+        bar.style.transform = `translate3d(${Math.round(bLeft)}px, ${Math.round(bTop)}px, 0)`;
+        drag.bubblesEl = bar;
+
+        if (srcTile) srcTile.classList.add('is-drag-source');
+        applyWorkbenchSelectionHighlights();
+        refreshDragGhostAndSource(drag);
+    }
+
+    if (drag.ghostEl) {
+        drag.ghostEl.style.transform = `translate3d(${Math.round(clientX + 14)}px, ${Math.round(clientY - 18)}px, 0)`;
+    }
+
+    // Check hover over any of the 4 quantity split bubbles
+    if (drag.bubblesEl) {
+        for (const bEl of drag.bubblesEl.querySelectorAll('[data-wb-bubble]')) {
+            const r = bEl.getBoundingClientRect();
+            if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+                const nextId = bEl.dataset.wbBubble;
+                const nextQty = Number(bEl.dataset.wbBubbleQty);
+                if (nextId !== drag.bubbleId && Number.isFinite(nextQty) && nextQty >= 1) {
+                    drag.bubbleId = nextId;
+                    drag.heldQty = nextQty;
+                    refreshDragGhostAndSource(drag);
+                }
+                break;
+            }
+        }
+    }
+
+    // Gentle auto-scroll of machines list while dragging near its edges
+    const scrollArea = els.factoryBody?.querySelector('.machines-scroll-area');
+    if (scrollArea) {
+        const rect = scrollArea.getBoundingClientRect();
+        if (clientX >= rect.left && clientX <= rect.right) {
+            if (clientY >= rect.top && clientY < rect.top + 40) {
+                scrollArea.scrollTop -= 10;
+            } else if (clientY <= rect.bottom && clientY > rect.bottom - 40 && clientY >= rect.top) {
+                scrollArea.scrollTop += 10;
+            }
+        }
+    }
+
+    let hoveredMachineId = null;
+    let hoveredSlotIdx = null;
+    const hitEls = document.elementsFromPoint(clientX, clientY);
+    for (const el of hitEls) {
+        const mCard = el.closest ? el.closest('[data-machine-card]') : null;
+        if (mCard) {
+            hoveredMachineId = mCard.dataset.machineCard;
+            break;
+        }
+        const sTile = el.closest ? el.closest('[data-wb-slot]') : null;
+        if (sTile) {
+            hoveredSlotIdx = Number(sTile.dataset.wbSlot);
+            break;
+        }
+    }
+    drag.hoverMachineId = hoveredMachineId;
+    drag.hoverSlotIdx = Number.isInteger(hoveredSlotIdx) ? hoveredSlotIdx : null;
+
+    if (els.factoryBody) {
+        for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
+            const mId = card.dataset.machineCard;
+            if (mId !== hoveredMachineId) {
+                card.classList.remove('is-drop-hover', 'is-drop-blocked');
+            } else {
+                const check = canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId);
+                card.classList.toggle('is-drop-hover', check.ok);
+                card.classList.toggle('is-drop-blocked', !check.ok);
+            }
+        }
+
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            const idx = Number(tile.dataset.wbSlot);
+            if (idx !== drag.hoverSlotIdx || idx === drag.slotIndex) {
+                tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
+            } else {
+                const dst = meta.factory?.workbenchSlots?.[idx];
+                if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
+                    tile.classList.add('is-wb-drop-hover');
+                    tile.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
+                } else if (drag.heldQty === drag.stackQty) {
+                    tile.classList.add('is-wb-drop-swap');
+                    tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-blocked');
+                } else {
+                    tile.classList.add('is-wb-drop-blocked');
+                    tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap');
+                }
+            }
+        }
+    }
+}
+
+window.addEventListener('pointermove', (e) => {
+    if (!workbenchState.drag || state !== STATE.FACTORY) return;
+    if (e.pointerId !== workbenchState.drag.pointerId) return;
+    updateWorkbenchDragPointer(e.clientX, e.clientY);
+});
+
+window.addEventListener('pointerup', (e) => {
+    const drag = workbenchState.drag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const wasActive = drag.active;
+    const targetMachine = drag.hoverMachineId;
+    const targetSlotIdx = drag.hoverSlotIdx;
+    const { slotIndex, heldQty } = drag;
+    cleanupWorkbenchDrag();
+
+    if (state !== STATE.FACTORY) return;
+    if (wasActive) {
+        if (targetMachine) {
+            handleDropSlotToMachine(targetMachine, slotIndex, heldQty);
+        } else if (Number.isInteger(targetSlotIdx)) {
+            handleDropSlotToSlot(slotIndex, targetSlotIdx, heldQty);
+        }
+    } else {
+        workbenchState.selectedSlot = workbenchState.selectedSlot === slotIndex ? null : slotIndex;
+        clearWorkbenchFeedback();
+        applyWorkbenchSelectionHighlights();
+    }
+});
+
+window.addEventListener('pointercancel', (e) => {
+    if (!workbenchState.drag || e.pointerId !== workbenchState.drag.pointerId) return;
+    cleanupWorkbenchDrag();
+});
+
+function formatJobInputsText(machine, snap) {
+    const parts = [];
+    for (const [mat, req] of Object.entries(machine.inputs)) {
+        const have = Math.floor(snap.loaded[mat] || 0);
+        parts.push(`${stageLabel(mat)}: ${have.toLocaleString()} (${req}/batch)`);
+    }
+    return parts.join(' · ');
+}
+
+function workbenchSlotsSignature(factory) {
+    const slots = factory?.workbenchSlots || [];
+    return slots.map(s => (s ? `${s.systemId}:${s.stageId}` : '_')).join('|');
 }
 
 function updateFactoryLiveUI() {
     if (!els.factoryBody || state !== STATE.FACTORY) return;
     refreshFactoryHeader();
     const f = meta.factory;
-    const invCap = maxInventoryPerComponent(f.tier);
 
-    for (let i = 0; i < STAR_SYSTEMS.length; i++) {
-        const sys = STAR_SYSTEMS[i];
-        const rawEl = els.factoryBody.querySelector(`[data-live-raw="${sys.id}"]`);
-        const gasEl = els.factoryBody.querySelector(`[data-live-gas="${sys.id}"]`);
-        const denseEl = els.factoryBody.querySelector(`[data-live-dense="${sys.id}"]`);
-        const rateEl = els.factoryBody.querySelector(`[data-live-rate="${sys.id}"]`);
-        if (rawEl) rawEl.textContent = `RAW ${Math.floor(f.raw[sys.id] || 0)}`;
-        if (gasEl) gasEl.textContent = `GAS ${Math.floor(f.gas[sys.id] || 0)}`;
-        if (denseEl) denseEl.textContent = `DENSE ${Number((f.dense[sys.id] || 0).toFixed(1))}`;
-        if (rateEl) {
-            const rate = systemHarvestRate(f, i);
-            rateEl.textContent = rate > 0 ? `${rate.toFixed(1)}/s` : 'IDLE';
+    for (const m of FACTORY_MACHINES) {
+        const snap = machineJobSnapshot(f, m.id);
+        if (!snap) continue;
+        const bar = els.factoryBody.querySelector(`[data-live-mbar="${m.id}"]`);
+        if (bar) bar.style.width = `${snap.progressPct.toFixed(1)}%`;
+
+        const timeEl = els.factoryBody.querySelector(`[data-live-mtime="${m.id}"]`);
+        if (timeEl) {
+            timeEl.textContent = snap.active ? `${snap.remainingSec.toFixed(1)}s left` : `${snap.cycleSec.toFixed(2)}s / batch`;
+        }
+
+        const statusEl = els.factoryBody.querySelector(`[data-live-mstatus="${m.id}"]`);
+        if (statusEl) {
+            if (snap.active) {
+                statusEl.textContent = `Processing ${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'}`;
+            } else if (snap.waitingInputs) {
+                statusEl.textContent = 'Waiting for remaining inputs';
+            } else {
+                statusEl.textContent = 'Idle';
+            }
+        }
+
+        const batchEl = els.factoryBody.querySelector(`[data-live-mbatch="${m.id}"]`);
+        if (batchEl && snap.hasJob) {
+            batchEl.textContent = snap.active
+                ? `${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'} queued`
+                : 'Staged';
         }
     }
 
-    for (const m of FACTORY_MACHINES) {
-        const bar = els.factoryBody.querySelector(`[data-live-mbar="${m.id}"]`);
-        if (bar) bar.style.width = `${machineCycleProgress(m.id).toFixed(1)}%`;
+    if (!workbenchState.drag?.active) {
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            const idx = Number(tile.dataset.wbSlot);
+            const slot = f.workbenchSlots?.[idx];
+            const qtyEl = tile.querySelector('[data-live-wb-qty]');
+            if (qtyEl && slot) {
+                qtyEl.textContent = formatCompactCount(slot.qty);
+            }
+        }
+        if (Number.isInteger(workbenchState.hoveredSlot)) {
+            const tipCount = workbenchState.tooltipEl?.querySelector('.wb-tooltip-meta');
+            const hovered = f.workbenchSlots?.[workbenchState.hoveredSlot];
+            if (tipCount && hovered) {
+                tipCount.textContent = `Count: ${hovered.qty.toLocaleString()}`;
+            }
+        }
     }
 
     for (const bp of f.blueprints) {
         const stockEl = els.factoryBody.querySelector(`[data-live-bp-stock="${bp.id}"]`);
         const craftEl = els.factoryBody.querySelector(`[data-live-bp-craft="${bp.id}"]`);
+        const btnEl = els.factoryBody.querySelector(`[data-bp-assemble="${bp.id}"]`);
         if (stockEl) stockEl.textContent = `Stock: ${bp.stock || 0}`;
-        if (craftEl) craftEl.textContent = canAssembleBlueprint(f, bp) ? 'Assembler: Ready' : 'Assembler: Waiting parts';
+        const ready = canAssembleBlueprint(f, bp);
+        const magFull = totalMagazineStock(f) >= maxMagazineCapacity(f);
+        if (craftEl) {
+            craftEl.textContent = magFull
+                ? 'Wall Magazine full'
+                : (ready ? `Ready (+${FACTORY_CONFIG.roundsPerAssembly} rounds)` : 'Missing shaped components');
+        }
+        if (btnEl) {
+            btnEl.disabled = !ready || magFull;
+        }
     }
 
     for (const sys of STAR_SYSTEMS) {
         for (const sh of COMPONENT_SHAPES) {
             const k = componentKey(sh.id, sys.id);
             const cEl = els.factoryBody.querySelector(`[data-live-comp="${k}"]`);
-            if (cEl) cEl.textContent = `${f.components[k] || 0} / ${invCap}`;
+            if (cEl) cEl.textContent = `Owned: ${(f.components[k] || 0).toLocaleString()}`;
         }
-    }
-
-    const qEl = els.factoryBody.querySelector('[data-live-queue]');
-    if (qEl) {
-        qEl.textContent = `Queue: ${f.manualCraftQueue.length} · Max/Comp: ${invCap}`;
     }
 }
 
-function renderFactorySystemsTab() {
+function renderFactoryMachinesTab() {
     const f = meta.factory;
-    const center = 135;
-    const ringR = 96;
-    const coords = STAR_SYSTEMS.map((_, i) => {
-        const a = -Math.PI / 2 + (i * Math.PI) / 3;
-        return {
-            x: center + Math.cos(a) * ringR,
-            y: center + Math.sin(a) * ringR
-        };
-    });
+    const prevMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area')?.scrollTop || 0;
+    const prevWbScroll = els.factoryBody.querySelector('.workbench-slots-grid')?.scrollTop || 0;
 
-    const svgLines = [];
-    for (let i = 0; i < STAR_SYSTEMS.length; i++) {
-        const sys = STAR_SYSTEMS[i];
-        const nextIdx = (i + 1) % STAR_SYSTEMS.length;
-        const nextSys = STAR_SYSTEMS[nextIdx];
-        const p1 = coords[i];
-        const p2 = coords[nextIdx];
-        const tapped = Boolean(f.systems[sys.id]?.tapped);
-        const bothTapped = tapped && Boolean(f.systems[nextSys.id]?.tapped);
+    hideWorkbenchTooltip();
+    els.factoryBody.classList.add('is-workbench-layout');
 
-        svgLines.push(`<line x1="${center}" y1="${center}" x2="${p1.x.toFixed(1)}" y2="${p1.y.toFixed(1)}" stroke="${tapped ? sys.color : 'rgba(120,160,190,0.22)'}" stroke-width="${tapped ? 2.2 : 1.2}" ${tapped ? '' : 'stroke-dasharray="4 4"'} />`);
-        svgLines.push(`<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${bothTapped ? '#7dff5a' : 'rgba(120,160,190,0.18)'}" stroke-width="${bothTapped ? 2.4 : 1}" ${bothTapped ? '' : 'stroke-dasharray="3 4"'} />`);
+    const groups = ['Refining', 'Forming', 'Cutting & Edges', 'Shapes & Welding'];
+    const groupHtml = groups.map((groupName) => {
+        const groupMachines = FACTORY_MACHINES.filter(m => m.group === groupName);
+        const cardsHtml = groupMachines.map((m) => {
+            const tier = f.machines[m.id] || 1;
+            const cost = machineUpgradeCost(m, tier);
+            const snap = machineJobSnapshot(f, m.id);
+            const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
+            const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
+
+            const stateCls = snap.active
+                ? 'is-active-job'
+                : (snap.waitingInputs ? 'is-waiting-job' : '');
+
+            const hopperHtml = snap.hasJob && jobSys
+                ? `
+                    <div class="machine-hopper">
+                        <div class="machine-hopper-metal">
+                            <span style="color:${sysColor};">${jobSys.metalName}</span>
+                            <span data-live-mbatch="${m.id}">${snap.active ? `${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'} queued` : 'Staged'}</span>
+                        </div>
+                        <div class="machine-hopper-inputs">${formatJobInputsText(m, snap)}</div>
+                    </div>
+                `
+                : `
+                    <div class="machine-hopper">
+                        <span>Drop items from Workbench below (${snap.cycleSec.toFixed(2)}s / batch)</span>
+                    </div>
+                `;
+
+            const statusText = snap.active
+                ? `Processing ${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'}`
+                : (snap.waitingInputs ? 'Waiting for remaining inputs' : 'Idle');
+            const timeText = snap.active
+                ? `${snap.remainingSec.toFixed(1)}s left`
+                : `${snap.cycleSec.toFixed(2)}s / batch`;
+
+            return `
+                <div class="machine-card ${stateCls}" data-machine-card="${m.id}">
+                    <div class="machine-head">
+                        <span class="machine-stage">${m.stage}</span>
+                        <span class="machine-tier">TIER ${tier.toLocaleString()}</span>
+                    </div>
+                    <div class="machine-name">${m.name}</div>
+                    <div class="machine-recipe">${m.recipe}</div>
+                    <div class="machine-desc">${m.desc}</div>
+                    ${hopperHtml}
+                    <div class="machine-timer-row">
+                        <span data-live-mstatus="${m.id}">${statusText}</span>
+                        <span class="machine-time-left" data-live-mtime="${m.id}">${timeText}</span>
+                    </div>
+                    <div class="machine-bar"><div class="machine-bar-fill" data-live-mbar="${m.id}" style="width:${snap.progressPct.toFixed(1)}%"></div></div>
+                    <div class="machine-actions-row">
+                        <button type="button" class="tower-action-btn" data-upgrade-machine="${m.id}" ${!Number.isFinite(cost) || meta.cores < cost ? 'disabled' : ''}>
+                            Upgrade · ◈ ${cost.toLocaleString()}
+                        </button>
+                        ${snap.hasJob ? `<button type="button" class="machine-cancel-btn" data-cancel-machine="${m.id}">Cancel</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div class="machine-group-block">
+                <h4 class="towers-section-title">${groupName.toUpperCase()}</h4>
+                <div class="machine-grid-3">${cardsHtml}</div>
+            </div>
+        `;
+    }).join('');
+
+    const totalSlots = workbenchSlotCount(f);
+    const slots = f.workbenchSlots || [];
+    let occupiedCount = 0;
+    const slotsHtml = [];
+    for (let i = 0; i < totalSlots; i++) {
+        const slot = slots[i];
+        if (slot && slot.qty > 0) {
+            occupiedCount += 1;
+            const sys = findSystem(slot.systemId);
+            const color = sys ? sys.color : '#00f0ff';
+            const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
+            const glow = sys ? sys.glow : 'rgba(0, 240, 255, 0.35)';
+            const aria = `${sys ? sys.metalName : ''} ${stageLabel(slot.stageId)}, ${slot.qty}`;
+            slotsHtml.push(`
+                <button type="button" class="workbench-slot"
+                    data-wb-slot="${i}"
+                    aria-label="${aria}"
+                    style="--wb-color:${color};--wb-glow:${glow};">
+                    <span class="workbench-slot-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
+                    <span class="workbench-slot-qty" data-live-wb-qty>${formatCompactCount(slot.qty)}</span>
+                </button>
+            `);
+        } else {
+            slotsHtml.push(`
+                <div class="workbench-slot is-empty" data-wb-slot="${i}" aria-label="Empty workbench slot ${i + 1}"></div>
+            `);
+        }
     }
 
-    const hexNodesHtml = STAR_SYSTEMS.map((sys, i) => {
-        const st = f.systems[sys.id];
-        const pos = coords[i];
-        const cls = !st.unlocked ? 'is-locked' : (st.tapped ? 'is-tapped' : '');
-        const status = !st.unlocked ? `◈ ${sys.unlockCost}` : (st.tapped ? 'TAPPED' : 'OFF');
-        const fillStyle = sys.fillHex ? `--sys-fill:${sys.fillHex};` : '';
-        return `
-            <button type="button" class="hex-sys-node ${cls}" data-hex-sys="${sys.id}"
-                style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;--sys-color:${sys.color};--sys-glow:${sys.glow};${fillStyle}">
-                <span class="hex-sys-dot"></span>
-                <span class="hex-sys-name">${sys.name}</span>
-                <span class="hex-sys-status">${status}</span>
-            </button>
-        `;
-    }).join('');
-
-    const systemCardsHtml = STAR_SYSTEMS.map((sys, i) => {
-        const st = f.systems[sys.id];
-        const adj = st.tapped ? adjacentTappedCount(f, i) : 0;
-        const rate = systemHarvestRate(f, i);
-        const adjBadge = adj > 0 ? `<span class="guide-stat-chip" style="color:#7dff5a;border-color:rgba(125,255,90,0.4);">+${adj * 15}% Adj</span>` : '';
-        const statusTxt = !st.unlocked
-            ? `Locked (◈ ${sys.unlockCost})`
-            : (st.tapped ? `${rate.toFixed(1)}/s` : 'IDLE');
-        return `
-            <div class="sys-stock-card" style="border-color:${hexToRgba(sys.color, st.tapped ? 0.5 : 0.2)};">
-                <div class="sys-stock-top">
-                    <span class="sys-stock-name" style="color:${sys.id === 'black' ? '#d8b4fe' : sys.color};">${sys.name} (${sys.colorName})</span>
-                    <div style="display:flex;align-items:center;gap:6px;">
-                        ${adjBadge}
-                        <span class="shop-lvl" data-live-rate="${sys.id}">${statusTxt}</span>
-                    </div>
-                </div>
-                <div class="sys-stock-sig">+${sys.bonus} ${sys.boostedStat.toUpperCase()} · ${sys.signatureName}: ${sys.signatureDesc}</div>
-                <div class="sys-stock-nums">
-                    <span data-live-raw="${sys.id}">RAW ${Math.floor(f.raw[sys.id] || 0)}</span>
-                    <span data-live-gas="${sys.id}">GAS ${Math.floor(f.gas[sys.id] || 0)}</span>
-                    <span data-live-dense="${sys.id}">DENSE ${Number((f.dense[sys.id] || 0).toFixed(1))}</span>
-                </div>
-            </div>
-        `;
-    }).join('');
-
-    const machinesHtml = FACTORY_MACHINES.map((m) => {
-        const tier = f.machines[m.id] || 1;
-        const speed = machineSpeedMultiplier(tier);
-        const cost = machineUpgradeCost(m, tier);
-        const maxed = tier >= FACTORY_CONFIG.maxMachineTier;
-        const pct = machineCycleProgress(m.id);
-        return `
-            <div class="machine-card">
-                <div class="machine-head">
-                    <span class="machine-stage">${m.stage.toUpperCase()}</span>
-                    <span class="machine-tier">TIER ${tier} / ${FACTORY_CONFIG.maxMachineTier}</span>
-                </div>
-                <div class="machine-name">${m.name}</div>
-                <div class="machine-desc">${m.desc}</div>
-                <div class="machine-speed">${speed.toLocaleString()}× Speed (2^${tier - 1})</div>
-                <div class="machine-bar"><div class="machine-bar-fill" data-live-mbar="${m.id}" style="width:${pct.toFixed(1)}%"></div></div>
-                <button type="button" class="tower-action-btn ${maxed ? 'is-maxed' : ''}" data-upgrade-machine="${m.id}" ${maxed || meta.cores < cost ? 'disabled' : ''}>
-                    ${maxed ? 'MAX TIER' : `Upgrade · ◈ ${cost.toLocaleString()}`}
-                </button>
-            </div>
-        `;
-    }).join('');
+    const overflowCount = Array.isArray(f.workbenchOverflow) ? f.workbenchOverflow.length : 0;
+    const slotUpCost = workbenchSlotUpgradeCost(f.wbSlotLevel || 0);
+    const hintInfo = getWorkbenchHintText();
 
     els.factoryBody.innerHTML = `
-        <section class="factory-section">
-            <div class="towers-section-header">
-                <h3 class="towers-section-title">OUTER STAR HEX MAP (CLICK TO UNLOCK OR TAP SYSTEMS)</h3>
-                <label class="testing-toggle settings-inline-toggle" title="Automatically forge components needed for saved blueprints">
-                    <input id="factory-auto-craft" type="checkbox" ${f.autoCraft ? 'checked' : ''}>
-                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-                    <span class="toggle-text">AUTO-CRAFT</span>
-                </label>
-            </div>
-            <div class="hex-layout">
-                <div class="hex-map-card">
-                    <div class="hex-stage">
-                        <svg class="hex-lines-svg" viewBox="0 0 270 270" aria-hidden="true">${svgLines.join('')}</svg>
-                        <div class="hex-home-node">
-                            <span class="hex-home-title">HOME</span>
-                            <span class="hex-home-sub">TIER ${FACTORY_CONFIG.homeStarTier}</span>
-                        </div>
-                        ${hexNodesHtml}
-                    </div>
+        <div class="machines-scroll-area">
+            ${groupHtml}
+        </div>
+        <section class="workbench-dock" aria-label="Forge Workbench" data-wb-sig="${workbenchSlotsSignature(f)}">
+            <div class="workbench-header">
+                <div class="workbench-title-group">
+                    <h3 class="towers-section-title">WORKBENCH</h3>
+                    <span class="workbench-slot-count">${occupiedCount} / ${totalSlots} Slots${overflowCount > 0 ? ` · ${overflowCount} queued` : ''}</span>
+                    <span class="workbench-hint ${hintInfo.cls}" data-wb-hint>${hintInfo.text}</span>
                 </div>
-                <div class="hex-systems-list">${systemCardsHtml}</div>
+                <div class="workbench-controls">
+                    <button type="button" id="btn-wb-slots-up" class="tower-action-btn factory-mini-btn" ${!Number.isFinite(slotUpCost) || meta.cores < slotUpCost ? 'disabled' : ''}>
+                        +4 Slots · ◈ ${slotUpCost.toLocaleString()}
+                    </button>
+                </div>
             </div>
-        </section>
-
-        <section class="factory-section">
-            <div class="towers-section-header">
-                <h3 class="towers-section-title">4-STAGE REFINING &amp; SHAPING CHAIN</h3>
-                <span class="shop-sub">Runs continuously in battle &amp; menus to fill your Wall Magazine (${totalMagazineStock(f)} / ${maxMagazineCapacity(f)})</span>
-            </div>
-            <div class="machine-grid">${machinesHtml}</div>
+            <div class="workbench-slots-grid">${slotsHtml.join('')}</div>
         </section>
     `;
 
-    const autoCraftToggle = els.factoryBody.querySelector('#factory-auto-craft');
-    if (autoCraftToggle) {
-        autoCraftToggle.addEventListener('change', () => {
-            meta.factory.autoCraft = autoCraftToggle.checked;
-            saveMeta();
-        });
-    }
+    const newMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area');
+    if (newMachinesScroll) newMachinesScroll.scrollTop = prevMachinesScroll;
+    const newWbScroll = els.factoryBody.querySelector('.workbench-slots-grid');
+    if (newWbScroll) newWbScroll.scrollTop = prevWbScroll;
 
-    for (const btn of els.factoryBody.querySelectorAll('[data-hex-sys]')) {
-        btn.addEventListener('click', () => {
-            const sysId = btn.dataset.hexSys;
-            const sys = findSystem(sysId);
-            const st = sys ? meta.factory.systems[sysId] : null;
-            if (!sys || !st) return;
-            if (!st.unlocked) {
-                if (meta.cores < sys.unlockCost) return;
-                meta.cores -= sys.unlockCost;
-                st.unlocked = true;
-                st.tapped = true;
-            } else {
-                st.tapped = !st.tapped;
+    const slotUpBtn = els.factoryBody.querySelector('#btn-wb-slots-up');
+    if (slotUpBtn) {
+        slotUpBtn.addEventListener('click', () => {
+            const curLv = meta.factory.wbSlotLevel || 0;
+            const cost = workbenchSlotUpgradeCost(curLv);
+            if (!Number.isFinite(cost) || meta.cores < cost) return;
+            meta.cores -= cost;
+            meta.factory.wbSlotLevel = curLv + 1;
+            const targetLen = workbenchSlotCount(meta.factory);
+            while (meta.factory.workbenchSlots.length < targetLen) {
+                meta.factory.workbenchSlots.push(null);
             }
             saveMeta();
             refreshCores();
@@ -2217,14 +3450,76 @@ function renderFactorySystemsTab() {
         });
     }
 
+    for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+        const idx = Number(tile.dataset.wbSlot);
+        const slot = meta.factory.workbenchSlots?.[idx];
+        if (!slot || slot.qty <= 0) continue;
+
+        tile.addEventListener('pointerenter', () => showWorkbenchTooltip(idx, tile));
+        tile.addEventListener('focus', () => showWorkbenchTooltip(idx, tile));
+        tile.addEventListener('pointerleave', () => {
+            if (workbenchState.hoveredSlot === idx) hideWorkbenchTooltip();
+        });
+        tile.addEventListener('blur', () => {
+            if (workbenchState.hoveredSlot === idx) hideWorkbenchTooltip();
+        });
+
+        tile.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            const liveSlot = meta.factory.workbenchSlots?.[idx];
+            if (!liveSlot || liveSlot.qty <= 0) return;
+
+            workbenchState.drag = {
+                slotIndex: idx,
+                systemId: liveSlot.systemId,
+                stageId: liveSlot.stageId,
+                stackQty: liveSlot.qty,
+                heldQty: liveSlot.qty,
+                bubbleId: 'all',
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                active: false,
+                ghostEl: null,
+                bubblesEl: null,
+                hoverMachineId: null,
+                hoverSlotIdx: null
+            };
+        });
+    }
+
+    for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
+        card.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            const selIdx = workbenchState.selectedSlot;
+            if (!Number.isInteger(selIdx)) return;
+            const slot = meta.factory.workbenchSlots?.[selIdx];
+            if (!slot || slot.qty <= 0) return;
+            handleDropSlotToMachine(card.dataset.machineCard, selIdx, slot.qty);
+        });
+    }
+
+    for (const btn of els.factoryBody.querySelectorAll('[data-cancel-machine]')) {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.cancelMachine;
+            if (cancelMachineJob(meta.factory, id)) {
+                showWorkbenchFeedback('Job canceled. Remaining items returned to Workbench.');
+                saveMeta();
+                renderFactory();
+            }
+        });
+    }
+
     for (const btn of els.factoryBody.querySelectorAll('[data-upgrade-machine]')) {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
             const id = btn.dataset.upgradeMachine;
-            const m = FACTORY_MACHINES.find(item => item.id === id);
+            const m = findMachine(id);
             if (!m) return;
             const cur = meta.factory.machines[id] || 1;
             const cost = machineUpgradeCost(m, cur);
-            if (cur >= FACTORY_CONFIG.maxMachineTier || meta.cores < cost) return;
+            if (!Number.isFinite(cost) || meta.cores < cost) return;
             meta.cores -= cost;
             meta.factory.machines[id] = cur + 1;
             saveMeta();
@@ -2232,9 +3527,12 @@ function renderFactorySystemsTab() {
             renderFactory();
         });
     }
+
+    applyWorkbenchSelectionHighlights();
 }
 
 function renderFactoryBlueprintsTab() {
+    els.factoryBody.classList.remove('is-workbench-layout');
     const f = meta.factory;
     const tpl = findTemplate(factoryDraft.templateId);
     while (factoryDraft.slots.length < tpl.slots.length) factoryDraft.slots.push(null);
@@ -2293,8 +3591,9 @@ function renderFactoryBlueprintsTab() {
             : '';
     }).join('');
 
+    const magFull = totalMagazineStock(f) >= maxMagazineCapacity(f);
     const savedHtml = f.blueprints.length === 0
-        ? `<p class="shop-sub">No blueprints saved yet. Fill template slots on the left and click Save Blueprint to start loading your Wall Magazine.</p>`
+        ? `<p class="shop-sub">No blueprints saved yet. Fill template slots on the left and click Save Blueprint to assemble rounds into your Wall Magazine.</p>`
         : f.blueprints.map((bp, idx) => {
             const st = computeBlueprintStats(bp.slots);
             const glyphs = bp.slots.map((s, sIdx) => {
@@ -2304,6 +3603,9 @@ function renderFactoryBlueprintsTab() {
                 return `<span style="color:${sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#51657a'};">${sh ? sh.symbol : '·'}</span>`;
             }).join(' ');
             const ready = canAssembleBlueprint(f, bp);
+            const statusLine = magFull
+                ? 'Wall Magazine full'
+                : (ready ? `Ready (+${FACTORY_CONFIG.roundsPerAssembly} rounds)` : 'Missing shaped components');
             return `
                 <div class="bp-saved-card">
                     <div class="bp-saved-head">
@@ -2313,8 +3615,9 @@ function renderFactoryBlueprintsTab() {
                     <div class="shop-desc">
                         DMG +${st.totals.damage.toFixed(1)} · RATE +${st.totals.rate.toFixed(1)} · PRC +${st.totals.pierce.toFixed(1)} · AREA +${st.totals.area.toFixed(1)} · CTRL +${st.totals.control.toFixed(1)}
                     </div>
-                    <div class="shop-stat" data-live-bp-craft="${bp.id}">${ready ? 'Assembler: Ready' : 'Assembler: Waiting parts'}</div>
+                    <div class="shop-stat" data-live-bp-craft="${bp.id}">${statusLine}</div>
                     <div class="bp-saved-actions">
+                        <button type="button" class="bp-mini-btn" data-bp-assemble="${bp.id}" ${!ready || magFull ? 'disabled' : ''}>Assemble +${FACTORY_CONFIG.roundsPerAssembly}</button>
                         <button type="button" class="bp-mini-btn" data-bp-up="${bp.id}" ${idx === 0 ? 'disabled' : ''}>▲ Priority</button>
                         <button type="button" class="bp-mini-btn" data-bp-down="${bp.id}" ${idx === f.blueprints.length - 1 ? 'disabled' : ''}>▼ Priority</button>
                         <button type="button" class="bp-mini-btn" data-bp-edit="${bp.id}">Edit</button>
@@ -2344,7 +3647,7 @@ function renderFactoryBlueprintsTab() {
                     <div class="bp-stat-box"><label>PIERCE</label><span>+${preview.totals.pierce.toFixed(1)}</span></div>
                     <div class="bp-stat-box"><label>AREA</label><span>+${preview.totals.area.toFixed(1)}</span></div>
                     <div class="bp-stat-box"><label>CONTROL</label><span>+${preview.totals.control.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>DENSE / SHOT</label><span>${preview.costPerProjectile}</span></div>
+                    <div class="bp-stat-box"><label>PARTS LOAD</label><span>${preview.costPerProjectile}</span></div>
                 </div>
                 <div class="guide-stat-chips">
                     <span class="guide-stat-chip">Scaling: count^${FACTORY_CONFIG.diminishingExponent}</span>
@@ -2356,7 +3659,7 @@ function renderFactoryBlueprintsTab() {
             <div class="bp-panel">
                 <div class="towers-section-header">
                     <h3 class="towers-section-title">MAGAZINE PRIORITY QUEUE (${f.blueprints.length} / ${maxBps})</h3>
-                    <span class="shop-lvl">${f.autoCraft ? 'Auto-Craft ON' : 'Auto-Craft OFF'}</span>
+                    <span class="shop-lvl">Manual Assembly</span>
                 </div>
                 <div class="bp-saved-list">${savedHtml}</div>
             </div>
@@ -2442,6 +3745,17 @@ function renderFactoryBlueprintsTab() {
         });
     }
 
+    for (const btn of els.factoryBody.querySelectorAll('[data-bp-assemble]')) {
+        btn.addEventListener('click', () => {
+            const res = assembleBlueprintManual(meta.factory, btn.dataset.bpAssemble);
+            if (res.ok) {
+                saveMeta();
+                updateHUD();
+                renderFactory();
+            }
+        });
+    }
+
     for (const btn of els.factoryBody.querySelectorAll('[data-bp-up]')) {
         btn.addEventListener('click', () => {
             const idx = meta.factory.blueprints.findIndex(b => b.id === btn.dataset.bpUp);
@@ -2495,8 +3809,8 @@ function renderFactoryBlueprintsTab() {
 }
 
 function renderFactoryComponentsTab() {
+    els.factoryBody.classList.remove('is-workbench-layout');
     const f = meta.factory;
-    const invCap = maxInventoryPerComponent(f.tier);
     const cards = [];
 
     for (const sys of STAR_SYSTEMS) {
@@ -2511,7 +3825,7 @@ function renderFactoryComponentsTab() {
             if (def.stats.area) statParts.push(`AREA +${def.stats.area}`);
             if (def.stats.control) statParts.push(`CTRL +${def.stats.control}`);
             const textColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
-            const canQueue = unlocked && have < invCap && f.manualCraftQueue.length < 20;
+            const machine = FACTORY_MACHINES.find(m => m.outputShape === sh.id);
 
             cards.push(`
                 <div class="comp-card" style="border-color:${hexToRgba(sys.color, unlocked ? 0.36 : 0.16)};">
@@ -2520,16 +3834,13 @@ function renderFactoryComponentsTab() {
                             <span class="comp-glyph" style="color:${textColor};border-color:${sys.color};background:${hexToRgba(sys.color, 0.12)};">${sh.symbol}</span>
                             <div>
                                 <div class="sys-stock-name">${def.name}</div>
-                                <div class="shop-lvl" data-live-comp="${def.key}">${have} / ${invCap}</div>
+                                <div class="shop-lvl" data-live-comp="${def.key}">Owned: ${have.toLocaleString()}</div>
                             </div>
                         </div>
-                        <span class="shop-lvl">${def.cost} Dense</span>
                     </div>
                     <div class="shop-stat">${statParts.join(' · ')}</div>
-                    <div class="shop-desc">${sys.signatureName} (${sys.name})</div>
-                    <button type="button" class="bp-mini-btn" data-craft-comp="${def.key}" ${canQueue ? '' : 'disabled'}>
-                        ${unlocked ? (have >= invCap ? 'Inventory Full' : 'Queue Shaper +1') : `Unlock ${sys.name}`}
-                    </button>
+                    <div class="shop-desc">${sh.recipeText} · ${sys.metalName}</div>
+                    <div class="shop-desc">${unlocked ? `Forged manually in ${machine ? machine.name : 'Shapes & Welding'}` : `Unlock ${sys.name} ore in Star Mine`}</div>
                 </div>
             `);
         }
@@ -2538,24 +3849,12 @@ function renderFactoryComponentsTab() {
     els.factoryBody.innerHTML = `
         <section class="factory-section">
             <div class="towers-section-header">
-                <h3 class="towers-section-title">18 COMPUTED COMPONENTS (6 SYSTEMS × 3 SHAPES)</h3>
-                <span class="shop-lvl" data-live-queue>Queue: ${f.manualCraftQueue.length} · Max/Comp: ${invCap}</span>
+                <h3 class="towers-section-title">18 COMPUTED COMPONENTS (6 METALS × 3 SHAPES)</h3>
+                <span class="shop-lvl">Uncapped Storage · Craft via Machines 10–12</span>
             </div>
             <div class="comp-grid">${cards.join('')}</div>
         </section>
     `;
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-craft-comp]')) {
-        btn.addEventListener('click', () => {
-            const key = btn.dataset.craftComp;
-            const [system, shape] = key.split('_');
-            if (!meta.factory.systems[system]?.unlocked) return;
-            if (meta.factory.manualCraftQueue.length >= 20) return;
-            meta.factory.manualCraftQueue.push({ shape, system });
-            saveMeta();
-            renderFactory();
-        });
-    }
 }
 
 function renderFactory() {
@@ -2568,11 +3867,15 @@ function renderFactory() {
     if (!els.factoryBody) return;
 
     if (activeFactoryTab === 'blueprints') {
+        hideWorkbenchTooltip();
+        cleanupWorkbenchDrag();
         renderFactoryBlueprintsTab();
     } else if (activeFactoryTab === 'components') {
+        hideWorkbenchTooltip();
+        cleanupWorkbenchDrag();
         renderFactoryComponentsTab();
     } else {
-        renderFactorySystemsTab();
+        renderFactoryMachinesTab();
     }
 }
 
@@ -2586,6 +3889,8 @@ function openFactory() {
 
 function closeFactory() {
     if (state !== STATE.FACTORY) return;
+    hideWorkbenchTooltip();
+    cleanupWorkbenchDrag();
     state = STATE.MENU;
     els.factoryOverlay.classList.add('hidden');
     showOverlay(els.menu);
@@ -2690,7 +3995,7 @@ function renderInfoGuide() {
                     <p class="guide-card-desc">${skill.details}</p>
                     <div class="guide-stat-chips">
                         <span class="guide-stat-chip">${skill.stat(lvl)}</span>
-                        <span class="guide-stat-chip">Max LVL ${skill.max.toLocaleString()}</span>
+                        <span class="guide-stat-chip">Unlimited LVL · Diminishing Returns</span>
                     </div>
                 </article>
             `;
@@ -2707,8 +4012,8 @@ function renderInfoGuide() {
         },
         {
             icon: '▲', color: '#00f0ff', tag: 'PROGRESSION',
-            name: 'Permanent Meta Upgrades',
-            desc: 'Spend cores between runs to permanently boost Plasma Output, Pulse Capacitor, Energy Barrier, Auto-Repair, Velocity, Scavenger, Pierce, and Multishot using 1×, 10×, or MAX multipliers.'
+            name: 'Unlimited Meta Upgrades',
+            desc: 'Spend cores between runs on unlimited upgrades for Plasma Output, Pulse Capacitor, Energy Barrier, Auto-Repair, Velocity, Scavenger, Pierce, and Multishot with diminishing returns.'
         },
         {
             icon: '♜', color: '#a06bff', tag: 'WALL DEFENSE',
@@ -2727,8 +4032,8 @@ function renderInfoGuide() {
         },
         {
             icon: '⬡', color: '#ff9f43', tag: 'PRODUCTION',
-            name: 'Plasma Factory & Star Map',
-            desc: 'Tap six outer star systems on the hex map for +15% adjacent neighbor bonuses, run the 4-stage Collector-to-Shaper chain, design diminishing-return blueprints, and load finished rounds into the Wall Magazine (falls back to basic Home Tier 1 shots when empty).'
+            name: '50-Planet Galaxy Mine & Manual 12-Machine Forge',
+            desc: 'Unlock up to 50 planets sequentially outward from your Mothership to reveal resource veins and ferry uncapped ore back to your Workbench. Select items on the Workbench and drag them into any of the 12 machines to process by hand, cancel active jobs anytime to recover items, and assemble finished blueprints for the Wall Magazine.'
         },
         {
             icon: '⌨', color: '#4dd2ff', tag: 'CONTROLS',
@@ -2850,6 +4155,7 @@ function hideOverlays() {
     els.shop.classList.add('hidden');
     els.towersOverlay.classList.add('hidden');
     if (els.factoryOverlay) els.factoryOverlay.classList.add('hidden');
+    if (els.mineOverlay) els.mineOverlay.classList.add('hidden');
     els.settingsOverlay.classList.add('hidden');
     els.infoOverlay.classList.add('hidden');
     els.pause.classList.add('hidden');
@@ -2865,17 +4171,31 @@ function showBanner(text, subText = '') {
 // ---------- Update ----------
 function update(dt) {
     if (state !== STATE.PAUSED) {
-        const factoryChanged = stepFactorySimulation(meta.factory, dt);
+        const sim = stepFactorySimulation(meta.factory, dt);
         factorySaveClock += dt;
-        if (factoryChanged && factorySaveClock >= 1.5) {
+        if (sim.changed && factorySaveClock >= 1.5) {
             factorySaveClock = 0;
             saveMeta();
         }
-        if (state === STATE.FACTORY) {
+        if (state === STATE.FACTORY || state === STATE.MINE) {
             factoryUiClock += dt;
-            if (factoryUiClock >= 0.15) {
+            const dockSig = state === STATE.FACTORY && activeFactoryTab === 'machines'
+                ? (els.factoryBody?.querySelector('.workbench-dock')?.dataset.wbSig || '')
+                : '';
+            const liveSig = state === STATE.FACTORY && activeFactoryTab === 'machines'
+                ? workbenchSlotsSignature(meta.factory)
+                : '';
+            const needsFullRefresh = state === STATE.FACTORY
+                && activeFactoryTab === 'machines'
+                && !workbenchState.drag
+                && (sim.jobCompleted || (sim.changed && dockSig !== liveSig));
+            if (needsFullRefresh) {
                 factoryUiClock = 0;
-                updateFactoryLiveUI();
+                renderFactory();
+            } else if (factoryUiClock >= 0.12) {
+                factoryUiClock = 0;
+                if (state === STATE.FACTORY) updateFactoryLiveUI();
+                if (state === STATE.MINE) updateMineLiveUI();
             }
         }
     }
@@ -4313,6 +5633,9 @@ function frame(now) {
     lastTime = now;
     update(dt);
     render();
+    if (state === STATE.MINE) {
+        drawGalaxyMap();
+    }
     requestAnimationFrame(frame);
 }
 
@@ -4350,9 +5673,90 @@ if (els.btnFactoryTierUp) els.btnFactoryTierUp.addEventListener('click', upgrade
 if (els.btnFactoryMagUp) els.btnFactoryMagUp.addEventListener('click', upgradeFactoryMagazine);
 for (const tabBtn of els.factoryTabs) {
     tabBtn.addEventListener('click', () => {
-        activeFactoryTab = tabBtn.dataset.factoryTab || 'systems';
+        activeFactoryTab = tabBtn.dataset.factoryTab || 'machines';
         renderFactory();
     });
+}
+if (els.btnMine) els.btnMine.addEventListener('click', openMine);
+if (els.btnMineBack) els.btnMineBack.addEventListener('click', closeMine);
+for (const tabBtn of els.mineTabs) {
+    tabBtn.addEventListener('click', () => {
+        activeMineTab = tabBtn.dataset.mineTab || 'planet';
+        renderMineSidebar();
+    });
+}
+if (els.btnGalaxyCenter) els.btnGalaxyCenter.addEventListener('click', () => centerGalaxyOn(0, 0, 1.15));
+if (els.btnGalaxyFit) els.btnGalaxyFit.addEventListener('click', fitAllGalaxy);
+if (els.btnGalaxyNext) els.btnGalaxyNext.addEventListener('click', focusNextLockedPlanet);
+if (els.btnGalaxyZoomIn) els.btnGalaxyZoomIn.addEventListener('click', () => centerGalaxyOn(galaxyCam.x, galaxyCam.y, galaxyCam.zoom * 1.25));
+if (els.btnGalaxyZoomOut) els.btnGalaxyZoomOut.addEventListener('click', () => centerGalaxyOn(galaxyCam.x, galaxyCam.y, galaxyCam.zoom * 0.8));
+
+if (els.galaxyCanvas) {
+    els.galaxyCanvas.addEventListener('pointerdown', (e) => {
+        galaxyDrag.active = true;
+        galaxyDrag.moved = false;
+        galaxyDrag.startX = e.clientX;
+        galaxyDrag.startY = e.clientY;
+        galaxyDrag.camX = galaxyCam.x;
+        galaxyDrag.camY = galaxyCam.y;
+        els.galaxyCanvas.classList.add('is-dragging');
+        if (els.galaxyCanvas.setPointerCapture) {
+            try { els.galaxyCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        }
+    });
+    els.galaxyCanvas.addEventListener('pointermove', (e) => {
+        if (!galaxyDrag.active) return;
+        const dx = e.clientX - galaxyDrag.startX;
+        const dy = e.clientY - galaxyDrag.startY;
+        if (Math.hypot(dx, dy) > 5) galaxyDrag.moved = true;
+        if (galaxyDrag.moved) {
+            galaxyCam.x = clamp(galaxyDrag.camX - dx / galaxyCam.zoom, -860, 860);
+            galaxyCam.y = clamp(galaxyDrag.camY - dy / galaxyCam.zoom, -860, 860);
+        }
+    });
+    const finishGalaxyPointer = (e, allowSelect) => {
+        if (!galaxyDrag.active) return;
+        const wasMoved = galaxyDrag.moved;
+        galaxyDrag.active = false;
+        els.galaxyCanvas.classList.remove('is-dragging');
+        if (allowSelect && !wasMoved) {
+            const rect = els.galaxyCanvas.getBoundingClientRect();
+            const sx = e.clientX - rect.left;
+            const sy = e.clientY - rect.top;
+            const wx = (sx - rect.width / 2) / galaxyCam.zoom + galaxyCam.x;
+            const wy = (sy - rect.height / 2) / galaxyCam.zoom + galaxyCam.y;
+
+            // Clicking the Mothership opens the Resources tab
+            if (Math.hypot(wx, wy) <= 26 / Math.min(1, galaxyCam.zoom)) {
+                activeMineTab = 'ores';
+                renderMineSidebar();
+                return;
+            }
+
+            let hit = null;
+            let bestDist = Infinity;
+            for (const pDef of GALAXY_PLANETS) {
+                const hitR = Math.max(22 / galaxyCam.zoom, pDef.visualRadius + 10);
+                const d = Math.hypot(wx - pDef.x, wy - pDef.y);
+                if (d <= hitR && d < bestDist) {
+                    bestDist = d;
+                    hit = pDef;
+                }
+            }
+            if (hit) {
+                selectedPlanetId = hit.id;
+                activeMineTab = 'planet';
+                renderMineSidebar();
+            }
+        }
+    };
+    els.galaxyCanvas.addEventListener('pointerup', (e) => finishGalaxyPointer(e, true));
+    els.galaxyCanvas.addEventListener('pointercancel', (e) => finishGalaxyPointer(e, false));
+    els.galaxyCanvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.14 : 0.88;
+        centerGalaxyOn(galaxyCam.x, galaxyCam.y, galaxyCam.zoom * factor);
+    }, { passive: false });
 }
 if (els.btnSettings) els.btnSettings.addEventListener('click', () => openSettings('main'));
 if (els.btnSettingsBack) {
@@ -4412,6 +5816,28 @@ for (const tabBtn of els.infoSubtabs) {
         renderInfoGuide();
     });
 }
+if (els.btnMenuReset) {
+    els.btnMenuReset.addEventListener('click', () => {
+        if (!menuResetArmed) {
+            menuResetArmed = true;
+            els.btnMenuReset.classList.remove('is-done');
+            els.btnMenuReset.classList.add('is-armed');
+            els.btnMenuReset.textContent = 'CONFIRM?';
+            if (menuResetTimer) clearTimeout(menuResetTimer);
+            menuResetTimer = setTimeout(() => {
+                clearMenuResetState();
+            }, 4000);
+            return;
+        }
+        resetCurrentProfile();
+        clearMenuResetState();
+        els.btnMenuReset.classList.add('is-done');
+        els.btnMenuReset.textContent = 'RESET!';
+        menuResetTimer = setTimeout(() => {
+            clearMenuResetState();
+        }, 1600);
+    });
+}
 if (els.btnResetProfile) {
     els.btnResetProfile.addEventListener('click', () => {
         if (!resetConfirmArmed) {
@@ -4419,16 +5845,7 @@ if (els.btnResetProfile) {
             renderSettingsView();
             return;
         }
-        const fresh = defaultMeta(testingMode);
-        meta.cores = fresh.cores;
-        meta.upgrades = fresh.upgrades;
-        meta.towers = fresh.towers;
-        meta.factory = fresh.factory;
-        resetFactoryDraft();
-        saveMeta();
-        applyBaseStats();
-        updateHUD();
-        refreshCores();
+        resetCurrentProfile();
         resetConfirmArmed = false;
         renderSettingsView();
         if (els.settingsResetStatus) {
@@ -4481,6 +5898,9 @@ window.addEventListener('keydown', (e) => {
         } else if (state === STATE.FACTORY) {
             e.preventDefault();
             closeFactory();
+        } else if (state === STATE.MINE) {
+            e.preventDefault();
+            closeMine();
         } else if (state === STATE.SETTINGS) {
             e.preventDefault();
             closeSettings();
@@ -4552,11 +5972,13 @@ if (new URLSearchParams(location.search).has('debug')) {
         closeTowers() { closeTowers(); },
         openFactory() { openFactory(); },
         closeFactory() { closeFactory(); },
+        openMine() { openMine(); },
+        closeMine() { closeMine(); },
         openSettings(page, tab) { openSettings(page, tab); },
         closeSettings() { closeSettings(); },
         setTestingMode(enabled) { setTestingMode(enabled); },
-        addCores(n) { meta.cores += Math.max(0, Math.floor(n)); saveMeta(); refreshCores(); if (state === STATE.SHOP) renderShop(); if (state === STATE.TOWERS) renderTowers(); if (state === STATE.FACTORY) renderFactory(); },
-        resetMeta() { const d = defaultMeta(testingMode); meta.cores = d.cores; Object.assign(meta.upgrades, d.upgrades); meta.towers = d.towers; meta.factory = d.factory; resetFactoryDraft(); saveMeta(); refreshCores(); if (state === STATE.SHOP) renderShop(); if (state === STATE.TOWERS) renderTowers(); if (state === STATE.FACTORY) renderFactory(); }
+        addCores(n) { meta.cores += Math.max(0, Math.floor(n)); saveMeta(); refreshCores(); if (state === STATE.SHOP) renderShop(); if (state === STATE.TOWERS) renderTowers(); if (state === STATE.FACTORY) renderFactory(); if (state === STATE.MINE) renderMine(); },
+        resetMeta() { resetCurrentProfile(); }
     };
 }
 
