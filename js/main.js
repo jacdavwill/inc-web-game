@@ -4175,6 +4175,29 @@ function renderFactoryComponentsTab() {
 function renderFactory() {
     refreshCores();
     for (const tabBtn of els.factoryTabs) {
+
+// Close factory and deselect on outside click
+document.addEventListener('click', (e) => {
+    const factoryOverlay = els.factoryOverlay;
+    const miningOverlay = els.miningOverlay;
+    
+    // Check if click was outside factory overlay
+    if (factoryOverlay && !factoryOverlay.contains(e.target) && !e.target.closest('[data-factory-tab]')) {
+        closeFactory();
+        // Reset workbench selection
+        if (workbenchState.selectedSlot !== null) {
+            workbenchState.selectedSlot = null;
+            applyWorkbenchSelectionHighlights();
+        }
+    }
+    
+    // Check if click was outside mining overlay
+    if (miningOverlay && !miningOverlay.contains(e.target)) {
+        closeMine();
+    }
+});
+
+
         const isActive = tabBtn.dataset.factoryTab === activeFactoryTab;
         tabBtn.classList.toggle('active', isActive);
         tabBtn.setAttribute('aria-selected', String(isActive));
