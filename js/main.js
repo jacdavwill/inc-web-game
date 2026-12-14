@@ -12,29 +12,33 @@ import {
     MATERIAL_STAGES,
     COMPONENT_SHAPES,
     FACTORY_MACHINES,
-    FACTORY_TEMPLATES,
+    MACHINE_BLUEPRINTS,
     findSystem,
     findOre,
     findPlanet,
-    findTemplate,
     findMachine,
     componentKey,
     getComponentDef,
-    machineSpeedMultiplier,
-    machineUpgradeCost,
-    factoryTierUpgradeCost,
-    magazineUpgradeCost,
-    maxBlueprintCount,
     workbenchSlotCount,
     workbenchSlotUpgradeCost,
-    maxMagazineCapacity,
+    machineSpeedMultiplier,
     machineCycleTime,
     machineJobSnapshot,
     canAcceptWorkbenchItem,
     loadWorkbenchSlotIntoMachine,
     moveWorkbenchSlotItems,
     cancelMachineJob,
-    assembleBlueprintManual,
+    getMachineBlueprint,
+    blueprintCenteredOffset,
+    pasteBlueprintGhost,
+    clearCraftGhost,
+    placeInventoryItemOnWorkbench,
+    moveCraftingGridItem,
+    removeCraftingGridItem,
+    clearCraftingGridToInventory,
+    pullGhostCellFromInventory,
+    matchCraftingWorkbench,
+    produceFromCraftingWorkbench,
     planetMineRate,
     planetShipSpeed,
     planetCargoCap,
@@ -46,17 +50,12 @@ import {
     planetStatCostAt,
     planetBulkUpgradeInfo,
     syncUnlockedFamiliesFromPlanets,
-    computeBlueprintStats,
     defaultFactoryState,
     sanitizeFactoryState,
-    totalMagazineStock,
     unlockedPlanetCount,
-    nextMagazineGain,
     nextLockedPlanet,
     isPlanetUnlockable,
-    canAssembleBlueprint,
-    stepFactorySimulation,
-    consumeNextFactoryShot
+    stepFactorySimulation
 } from './factory.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -69,7 +68,6 @@ const els = {
     enemiesText: document.getElementById('enemies-text'),
     killsText: document.getElementById('kills-text'),
     coresText: document.getElementById('cores-text'),
-    ammoText: document.getElementById('ammo-text'),
     hint: document.getElementById('hint'),
     menu: document.getElementById('menu-overlay'),
     menuCores: document.getElementById('menu-cores'),
@@ -89,6 +87,15 @@ const els = {
     infoCapEffect: document.getElementById('info-cap-effect'),
     btnInfoClose: document.getElementById('btn-info-close'),
     btnInfoOk: document.getElementById('btn-info-ok'),
+    machineInfoOverlay: document.getElementById('machine-info-overlay'),
+    machineInfoIcon: document.getElementById('machine-info-icon'),
+    machineInfoStage: document.getElementById('machine-info-stage'),
+    machineInfoTitle: document.getElementById('machine-info-title'),
+    machineInfoSpeed: document.getElementById('machine-info-speed'),
+    machineInfoDesc: document.getElementById('machine-info-desc'),
+    machineInfoRecipes: document.getElementById('machine-info-recipes'),
+    btnMachineInfoClose: document.getElementById('btn-machine-info-close'),
+    btnMachineInfoOk: document.getElementById('btn-machine-info-ok'),
     pause: document.getElementById('pause-overlay'),
     gameover: document.getElementById('gameover-overlay'),
     gameoverTitle: document.getElementById('gameover-title'),
@@ -119,11 +126,8 @@ const els = {
     btnFactory: document.getElementById('btn-factory'),
     factoryOverlay: document.getElementById('factory-overlay'),
     btnFactoryBack: document.getElementById('btn-factory-back'),
-    factoryMagText: document.getElementById('factory-mag-text'),
     factoryCores: document.getElementById('factory-cores'),
     factoryTierLabel: document.getElementById('factory-tier-label'),
-    btnFactoryTierUp: document.getElementById('btn-factory-tier-up'),
-    btnFactoryMagUp: document.getElementById('btn-factory-mag-up'),
     factoryBody: document.getElementById('factory-body'),
     factoryTabs: Array.from(document.querySelectorAll('[data-factory-tab]')),
     btnMine: document.getElementById('btn-mine'),
@@ -775,7 +779,7 @@ function resetCurrentProfile() {
     selectedPlanetId = 'p1';
     activeFactoryTab = 'machines';
     activeMineTab = 'planet';
-    resetFactoryDraft();
+    activeCraftMachineId = 'crusher';
     saveMeta();
     applyBaseStats();
     updateHUD();
@@ -796,7 +800,7 @@ function setTestingMode(enabled) {
     activeTowerPicker = null;
     resetConfirmArmed = false;
     clearMenuResetState();
-    resetFactoryDraft();
+    activeCraftMachineId = 'crusher';
     meta = loadMeta(testingMode);
     syncPreferenceToggles();
     applyBaseStats();
@@ -1428,37 +1432,14 @@ function updateAim() {
 }
 
 function fireBurst() {
-    const shot = consumeNextFactoryShot(meta.factory);
     const n = player.multishot;
     const totalFan = Math.min(Math.PI * 0.68, player.spread * (n - 1));
     const step = n > 1 ? totalFan / (n - 1) : 0;
     const start = aimAngle - totalFan / 2;
 
-    let shotDamage = player.damage;
-    let shotPierce = player.pierce;
-    let nextInterval = player.fireInterval;
-    let shotSource = 'plasma';
-    let shotColor = null;
-    let areaRadius = 0;
-    let areaDamage = 0;
-    let controlSlow = 0;
-    let signatures = null;
-
-    if (shot) {
-        const { totals, signatures: sigs, dominantSystem } = shot.computed;
-        const domSys = findSystem(dominantSystem) || STAR_SYSTEMS[0];
-        const damageMult = 1 + 0.14 * totals.damage + 0.12 * (sigs.power || 0);
-        const rateMult = 1 + 0.11 * totals.rate;
-        shotDamage = player.damage * damageMult;
-        nextInterval = Math.max(0.09, player.fireInterval / rateMult);
-        shotPierce = player.pierce + Math.floor(totals.pierce * 0.65);
-        areaRadius = totals.area > 0 ? 34 + totals.area * 12 : 0;
-        areaDamage = areaRadius > 0 ? shotDamage * Math.min(0.85, 0.35 + totals.area * 0.08) : 0;
-        controlSlow = totals.control > 0 ? Math.min(0.65, 0.18 + totals.control * 0.09) : 0;
-        shotSource = 'factory';
-        shotColor = domSys.id === 'black' ? '#c084fc' : domSys.color;
-        signatures = sigs;
-    }
+    const shotDamage = player.damage;
+    const shotPierce = player.pierce;
+    const nextInterval = player.fireInterval;
 
     for (let i = 0; i < n; i++) {
         const a = start + step * i;
@@ -1473,12 +1454,12 @@ function fireBurst() {
             vy: Math.sin(a) * player.pulseSpeed,
             damage: shotDamage,
             pierce: shotPierce,
-            source: shotSource,
-            color: shotColor,
-            areaRadius,
-            areaDamage,
-            controlSlow,
-            signatures,
+            source: 'plasma',
+            color: null,
+            areaRadius: 0,
+            areaDamage: 0,
+            controlSlow: 0,
+            signatures: null,
             isFragment: false,
             hit: new Set(),
             life: PULSE_LIFETIME,
@@ -1487,18 +1468,16 @@ function fireBurst() {
     }
 
     // Muzzle sparks
-    const sparkColor = shotColor || '#8ff8ff';
     for (let i = 0; i < 3; i++) {
         spawnParticle(
             origin.x + Math.cos(aimAngle) * 16,
             origin.y + Math.sin(aimAngle) * 16,
-            sparkColor,
+            '#8ff8ff',
             90,
             2 + Math.random() * 2
         );
     }
 
-    if (shot) updateHUD();
     return nextInterval;
 }
 
@@ -1851,7 +1830,7 @@ function damageSourceMeta(key) {
 
 function renderDamagePie() {
     const keys = new Set(['plasma', ...Object.keys(runDamage.sources)]);
-    if ((runDamage.sources.factory || 0) > 0 || totalMagazineStock(meta.factory) > 0 || meta.factory.blueprints.length > 0) {
+    if ((runDamage.sources.factory || 0) > 0) {
         keys.add('factory');
     }
     for (const slot of meta.towers.slots) {
@@ -2669,78 +2648,31 @@ function closeMine() {
 
 // ---------- Plasma Factory Hub ----------
 let activeFactoryTab = 'machines';
+let activeCraftMachineId = 'crusher';
 let factorySaveClock = 0;
 let factoryUiClock = 0;
-const factoryDraft = {
-    editingId: null,
-    templateId: 'triad',
-    selectedSystem: 'red',
-    name: '',
-    slots: ['red', 'red', 'red']
-};
 
-function resetFactoryDraft() {
-    factoryDraft.editingId = null;
-    factoryDraft.templateId = 'triad';
-    factoryDraft.selectedSystem = 'red';
-    factoryDraft.name = '';
-    factoryDraft.slots = ['red', 'red', 'red'];
+function totalMachineTiers(factory) {
+    if (!factory || !factory.machines) return FACTORY_MACHINES.length;
+    return FACTORY_MACHINES.reduce((acc, m) => acc + Math.max(1, factory.machines[m.id] || 1), 0);
 }
 
 function refreshFactoryHeader() {
     const f = meta.factory;
     if (!f) return;
-    const stock = totalMagazineStock(f);
-    const cap = maxMagazineCapacity(f);
-
-    if (els.factoryMagText) {
-        els.factoryMagText.textContent = `${stock} / ${cap}`;
-    }
     if (els.factoryTierLabel) {
-        els.factoryTierLabel.textContent = `FORGE T${f.tier} · HOME TIER ${FACTORY_CONFIG.homeStarTier}`;
+        els.factoryTierLabel.textContent = `${FACTORY_MACHINES.length} MACHINES · TIER ${totalMachineTiers(f)} TOTAL`;
     }
-    if (els.btnFactoryTierUp) {
-        const cost = factoryTierUpgradeCost(f.tier);
-        els.btnFactoryTierUp.textContent = `Forge T${f.tier + 1} · ◈ ${cost.toLocaleString()}`;
-        els.btnFactoryTierUp.disabled = !Number.isFinite(cost) || meta.cores < cost;
-        els.btnFactoryTierUp.classList.remove('is-maxed');
-    }
-    if (els.btnFactoryMagUp) {
-        const magCost = magazineUpgradeCost(f.magLevel || 0);
-        const gain = nextMagazineGain(f);
-        els.btnFactoryMagUp.textContent = `+${gain} Mag · ◈ ${magCost.toLocaleString()}`;
-        els.btnFactoryMagUp.disabled = !Number.isFinite(magCost) || meta.cores < magCost;
-    }
-}
-
-function upgradeFactoryTier() {
-    const f = meta.factory;
-    const cost = factoryTierUpgradeCost(f.tier);
-    if (!Number.isFinite(cost) || meta.cores < cost) return;
-    meta.cores -= cost;
-    f.tier += 1;
-    saveMeta();
-    refreshCores();
-    updateHUD();
-    renderFactory();
-}
-
-function upgradeFactoryMagazine() {
-    const f = meta.factory;
-    const cost = magazineUpgradeCost(f.magLevel || 0);
-    if (!Number.isFinite(cost) || meta.cores < cost) return;
-    meta.cores -= cost;
-    f.magLevel = (f.magLevel || 0) + 1;
-    saveMeta();
-    refreshCores();
-    updateHUD();
-    renderFactory();
 }
 
 const STAGE_ACCEPTOR_NAMES = {};
 for (const st of MATERIAL_STAGES) {
-    const names = FACTORY_MACHINES.filter(m => m.inputs && m.inputs[st.id]).map(m => m.name);
-    STAGE_ACCEPTOR_NAMES[st.id] = names.length ? names.join(' · ') : 'Finished';
+    if (st.id === 'triangle' || st.id === 'square' || st.id === 'hexagon') {
+        STAGE_ACCEPTOR_NAMES[st.id] = 'Crafting Component · Place on 8×6 Workbench';
+    } else {
+        const names = FACTORY_MACHINES.filter(m => m.inputs && m.inputs[st.id]).map(m => m.name);
+        STAGE_ACCEPTOR_NAMES[st.id] = names.length ? names.join(' · ') : 'Workbench Component';
+    }
 }
 
 const workbenchState = {
@@ -2750,7 +2682,8 @@ const workbenchState = {
     feedbackTimer: null,
     drag: null,
     tooltipEl: null,
-    hoveredSlot: null
+    hoveredSlot: null,
+    hoveredCraftCell: null
 };
 
 function clearWorkbenchFeedback() {
@@ -2819,6 +2752,15 @@ function materialStageSvg(stageId, color) {
         case 'edge':
             body = `<polygon points="4,22 23,6 21,15 11,23" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/><line x1="8" y1="20" x2="20" y2="9" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.2"/>`;
             break;
+        case 'triangle':
+            body = `<polygon points="14,4 24,23 4,23" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/><polygon points="14,10 19,20 9,20" fill="${hexToRgba(color, 0.35)}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>`;
+            break;
+        case 'square':
+            body = `<rect x="5" y="5" width="18" height="18" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/><rect x="9.5" y="9.5" width="9" height="9" rx="1" fill="${hexToRgba(color, 0.35)}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2"/>`;
+            break;
+        case 'hexagon':
+            body = `<polygon points="14,3 23.5,8.5 23.5,19.5 14,25 4.5,19.5 4.5,8.5" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/><polygon points="14,8.5 18.8,11.2 18.8,16.8 14,19.5 9.2,16.8 9.2,11.2" fill="${hexToRgba(color, 0.42)}" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.2" stroke-linejoin="round"/>`;
+            break;
         case 'core':
         default:
             body = `<circle cx="14" cy="14" r="9.5" fill="${fill}" stroke="${stroke}" stroke-width="2"/><polygon points="14,7 20,14 14,21 8,14" fill="${hexToRgba(color, 0.55)}" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.3"/>`;
@@ -2843,7 +2785,9 @@ function getWorkbenchHintText() {
         }
     }
     return {
-        text: 'Hover items for details · Drag to split or process in a machine.',
+        text: activeFactoryTab === 'workbench'
+            ? 'Drag items into the 8×6 Workbench or Paste a Ghost and click cells to fill.'
+            : 'Hover items for details · Drag to split or process in a machine.',
         cls: ''
     };
 }
@@ -2860,10 +2804,20 @@ function updateWorkbenchHintElement() {
 
 function hideWorkbenchTooltip() {
     workbenchState.hoveredSlot = null;
+    workbenchState.hoveredCraftCell = null;
     if (workbenchState.tooltipEl && workbenchState.tooltipEl.parentNode) {
         workbenchState.tooltipEl.parentNode.removeChild(workbenchState.tooltipEl);
     }
     workbenchState.tooltipEl = null;
+}
+
+function positionTooltipElement(tip, anchorEl) {
+    const slotRect = anchorEl.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const left = clamp(slotRect.left + slotRect.width / 2 - tipRect.width / 2, 10, window.innerWidth - tipRect.width - 10);
+    let top = slotRect.top - tipRect.height - 10;
+    if (top < 10) top = slotRect.bottom + 10;
+    tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
 }
 
 function showWorkbenchTooltip(slotIndex, anchorEl) {
@@ -2882,6 +2836,7 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         return;
     }
     workbenchState.hoveredSlot = slotIndex;
+    workbenchState.hoveredCraftCell = null;
 
     let tip = workbenchState.tooltipEl;
     if (!tip) {
@@ -2897,16 +2852,68 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         <div class="wb-tooltip-body">
             <div class="wb-tooltip-title" style="color:${iconColor};">${sys.metalName} · ${stageLabel(slot.stageId)}</div>
             <div class="wb-tooltip-meta">Count: ${slot.qty.toLocaleString()}</div>
-            <div class="wb-tooltip-target">${STAGE_ACCEPTOR_NAMES[slot.stageId] || 'Finished material'}</div>
+            <div class="wb-tooltip-target">${STAGE_ACCEPTOR_NAMES[slot.stageId] || 'Workbench material'}</div>
         </div>
     `;
+    positionTooltipElement(tip, anchorEl);
+}
 
-    const slotRect = anchorEl.getBoundingClientRect();
-    const tipRect = tip.getBoundingClientRect();
-    const left = clamp(slotRect.left + slotRect.width / 2 - tipRect.width / 2, 10, window.innerWidth - tipRect.width - 10);
-    let top = slotRect.top - tipRect.height - 10;
-    if (top < 10) top = slotRect.bottom + 10;
-    tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+function showCraftCellTooltip(cellIndex, anchorEl) {
+    if (workbenchState.drag?.active || state !== STATE.FACTORY) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    const placed = meta.factory?.craftGrid?.[cellIndex];
+    const ghost = meta.factory?.craftGhost?.[cellIndex];
+    const entry = placed || ghost;
+    if (!entry) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    const sys = findSystem(entry.systemId);
+    if (!sys) {
+        hideWorkbenchTooltip();
+        return;
+    }
+    workbenchState.hoveredCraftCell = cellIndex;
+    workbenchState.hoveredSlot = null;
+
+    let tip = workbenchState.tooltipEl;
+    if (!tip) {
+        tip = document.createElement('div');
+        tip.className = 'wb-hover-tooltip';
+        document.body.appendChild(tip);
+        workbenchState.tooltipEl = tip;
+    }
+    const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
+    tip.style.borderColor = hexToRgba(sys.color, 0.65);
+
+    let metaLine = '';
+    let targetLine = '';
+    if (placed && ghost) {
+        const gSys = findSystem(ghost.systemId);
+        const matches = placed.systemId === ghost.systemId && placed.stageId === ghost.stageId && placed.qty >= ghost.qty;
+        metaLine = `Placed: ${placed.qty.toLocaleString()} · Need: ${ghost.qty.toLocaleString()}`;
+        targetLine = matches
+            ? 'Matches Blueprint Ghost · Right-click to return'
+            : `Ghost wants ${gSys ? gSys.metalName : ''} ${stageLabel(ghost.stageId)} ×${ghost.qty}`;
+    } else if (placed) {
+        metaLine = `Placed: ${placed.qty.toLocaleString()}`;
+        targetLine = 'Drag to move/return · Click returns 1 · Right-click returns all';
+    } else {
+        metaLine = `Blueprint Ghost · Need ${ghost.qty.toLocaleString()}`;
+        targetLine = 'Click cell to pull directly from Inventory';
+    }
+
+    tip.innerHTML = `
+        <span class="wb-tooltip-icon">${materialStageSvg(entry.stageId, iconColor)}</span>
+        <div class="wb-tooltip-body">
+            <div class="wb-tooltip-title" style="color:${iconColor};">${sys.metalName} · ${stageLabel(entry.stageId)}</div>
+            <div class="wb-tooltip-meta">${metaLine}</div>
+            <div class="wb-tooltip-target">${targetLine}</div>
+        </div>
+    `;
+    positionTooltipElement(tip, anchorEl);
 }
 
 function computeSplitBubbles(stackQty) {
@@ -2968,6 +2975,13 @@ function cleanupWorkbenchDrag() {
             const qtyEl = tile.querySelector('[data-live-wb-qty]');
             if (qtyEl && slot) qtyEl.textContent = formatCompactCount(slot.qty);
         }
+        for (const cellEl of els.factoryBody.querySelectorAll('[data-craft-cell]')) {
+            cellEl.classList.remove('is-drag-source', 'is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
+            const cIdx = Number(cellEl.dataset.craftCell);
+            const cell = meta.factory?.craftGrid?.[cIdx];
+            const qtyEl = cellEl.querySelector('.craft-cell-qty');
+            if (qtyEl && cell) qtyEl.textContent = formatCompactCount(cell.qty);
+        }
     }
     workbenchState.drag = null;
     applyWorkbenchSelectionHighlights();
@@ -2975,8 +2989,6 @@ function cleanupWorkbenchDrag() {
 
 function refreshDragGhostAndSource(drag) {
     if (!drag) return;
-    const sys = findSystem(drag.systemId);
-    const iconColor = sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#00f0ff';
 
     if (drag.ghostEl) {
         const qtySpan = drag.ghostEl.querySelector('[data-ghost-qty]');
@@ -2989,14 +3001,15 @@ function refreshDragGhostAndSource(drag) {
         }
     }
 
-    if (els.factoryBody) {
+    if (!els.factoryBody) return;
+
+    if (drag.sourceType === 'inventory') {
         const srcTile = els.factoryBody.querySelector(`[data-wb-slot="${drag.slotIndex}"]`);
         if (srcTile) {
             const rem = Math.max(0, drag.stackQty - drag.heldQty);
             const qtyEl = srcTile.querySelector('[data-live-wb-qty]');
             if (qtyEl) qtyEl.textContent = rem > 0 ? formatCompactCount(rem) : '0';
         }
-
         for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
             const idx = Number(tile.dataset.wbSlot);
             if (idx === drag.slotIndex) continue;
@@ -3006,8 +3019,20 @@ function refreshDragGhostAndSource(drag) {
                 || drag.heldQty === drag.stackQty;
             tile.classList.toggle('is-wb-drop-valid', isValid);
         }
+    } else if (drag.sourceType === 'craft') {
+        const srcCell = els.factoryBody.querySelector(`[data-craft-cell="${drag.craftIndex}"]`);
+        if (srcCell) {
+            const rem = Math.max(0, drag.stackQty - drag.heldQty);
+            const qtyEl = srcCell.querySelector('.craft-cell-qty');
+            if (qtyEl) qtyEl.textContent = rem > 0 ? formatCompactCount(rem) : '0';
+        }
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            const idx = Number(tile.dataset.wbSlot);
+            const dst = meta.factory?.workbenchSlots?.[idx];
+            const isValid = !dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId);
+            tile.classList.toggle('is-wb-drop-valid', isValid);
+        }
     }
-    void iconColor;
 }
 
 function handleDropSlotToMachine(machineId, slotIndex, qty) {
@@ -3020,7 +3045,9 @@ function handleDropSlotToMachine(machineId, slotIndex, qty) {
     const remainSlot = meta.factory.workbenchSlots?.[slotIndex];
     workbenchState.selectedSlot = remainSlot && remainSlot.qty > 0 ? slotIndex : null;
     saveMeta();
-    renderFactory();
+    refreshInventoryDock();
+    updateFactoryLiveUI();
+    applyWorkbenchSelectionHighlights();
     return true;
 }
 
@@ -3035,6 +3062,45 @@ function handleDropSlotToSlot(fromIdx, toIdx, qty) {
     clearWorkbenchFeedback();
     workbenchState.selectedSlot = toIdx;
     saveMeta();
+    refreshInventoryDock();
+    updateFactoryLiveUI();
+    applyWorkbenchSelectionHighlights();
+    return true;
+}
+
+function handleDropInventoryToCraftCell(slotIndex, craftIdx, qty) {
+    const res = placeInventoryItemOnWorkbench(meta.factory, slotIndex, craftIdx, qty);
+    if (!res.ok) {
+        showWorkbenchFeedback(res.reason || 'Cannot place item here', true);
+        return false;
+    }
+    clearWorkbenchFeedback();
+    const remainSlot = meta.factory.workbenchSlots?.[slotIndex];
+    workbenchState.selectedSlot = remainSlot && remainSlot.qty > 0 ? slotIndex : null;
+    saveMeta();
+    renderFactory();
+    return true;
+}
+
+function handleDropCraftToCraftCell(fromCraftIdx, toCraftIdx, qty) {
+    const res = moveCraftingGridItem(meta.factory, fromCraftIdx, toCraftIdx, qty);
+    if (!res.ok) {
+        if (!res.noop && res.reason) {
+            showWorkbenchFeedback(res.reason, true);
+        }
+        return false;
+    }
+    clearWorkbenchFeedback();
+    saveMeta();
+    renderFactory();
+    return true;
+}
+
+function handleReturnCraftCellToInventory(craftIdx, qty = Infinity) {
+    const res = removeCraftingGridItem(meta.factory, craftIdx, qty);
+    if (!res.ok) return false;
+    clearWorkbenchFeedback();
+    saveMeta();
     renderFactory();
     return true;
 }
@@ -3047,7 +3113,9 @@ function updateWorkbenchDragPointer(clientX, clientY) {
         if (Math.hypot(clientX - drag.startX, clientY - drag.startY) < 6) return;
         drag.active = true;
         hideWorkbenchTooltip();
-        workbenchState.selectedSlot = drag.slotIndex;
+        if (drag.sourceType === 'inventory') {
+            workbenchState.selectedSlot = drag.slotIndex;
+        }
 
         const sys = findSystem(drag.systemId);
         const iconColor = sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#00f0ff';
@@ -3059,7 +3127,7 @@ function updateWorkbenchDragPointer(clientX, clientY) {
         document.body.appendChild(ghost);
         drag.ghostEl = ghost;
 
-        // Pop up 4 quantity split bubbles right above the dragged Workbench slot
+        // Pop up 4 quantity split bubbles right above the dragged source tile
         const bubbles = computeSplitBubbles(drag.stackQty);
         const bar = document.createElement('div');
         bar.className = 'wb-qty-bubbles';
@@ -3070,15 +3138,17 @@ function updateWorkbenchDragPointer(clientX, clientY) {
             </div>
         `).join('');
         document.body.appendChild(bar);
-        const srcTile = els.factoryBody?.querySelector(`[data-wb-slot="${drag.slotIndex}"]`);
-        const srcRect = srcTile ? srcTile.getBoundingClientRect() : { left: drag.startX - 28, top: drag.startY - 28, width: 56 };
+        const srcEl = drag.sourceType === 'craft'
+            ? els.factoryBody?.querySelector(`[data-craft-cell="${drag.craftIndex}"]`)
+            : els.factoryBody?.querySelector(`[data-wb-slot="${drag.slotIndex}"]`);
+        const srcRect = srcEl ? srcEl.getBoundingClientRect() : { left: drag.startX - 28, top: drag.startY - 28, width: 56 };
         const barRect = bar.getBoundingClientRect();
         const bLeft = clamp(srcRect.left + srcRect.width / 2 - barRect.width / 2, 10, window.innerWidth - barRect.width - 10);
         const bTop = Math.max(10, srcRect.top - barRect.height - 10);
         bar.style.transform = `translate3d(${Math.round(bLeft)}px, ${Math.round(bTop)}px, 0)`;
         drag.bubblesEl = bar;
 
-        if (srcTile) srcTile.classList.add('is-drag-source');
+        if (srcEl) srcEl.classList.add('is-drag-source');
         applyWorkbenchSelectionHighlights();
         refreshDragGhostAndSource(drag);
     }
@@ -3104,8 +3174,8 @@ function updateWorkbenchDragPointer(clientX, clientY) {
         }
     }
 
-    // Gentle auto-scroll of machines list while dragging near its edges
-    const scrollArea = els.factoryBody?.querySelector('.machines-scroll-area');
+    // Gentle auto-scroll of machines list or craft area while dragging near edges
+    const scrollArea = els.factoryBody?.querySelector('.machines-scroll-area') || els.factoryBody?.querySelector('.craft-upper-split');
     if (scrollArea) {
         const rect = scrollArea.getBoundingClientRect();
         if (clientX >= rect.left && clientX <= rect.right) {
@@ -3119,6 +3189,8 @@ function updateWorkbenchDragPointer(clientX, clientY) {
 
     let hoveredMachineId = null;
     let hoveredSlotIdx = null;
+    let hoveredCraftIdx = null;
+    let hoveredInventoryDock = false;
     const hitEls = document.elementsFromPoint(clientX, clientY);
     for (const el of hitEls) {
         const mCard = el.closest ? el.closest('[data-machine-card]') : null;
@@ -3126,19 +3198,31 @@ function updateWorkbenchDragPointer(clientX, clientY) {
             hoveredMachineId = mCard.dataset.machineCard;
             break;
         }
+        const cCell = el.closest ? el.closest('[data-craft-cell]') : null;
+        if (cCell) {
+            hoveredCraftIdx = Number(cCell.dataset.craftCell);
+            break;
+        }
         const sTile = el.closest ? el.closest('[data-wb-slot]') : null;
         if (sTile) {
             hoveredSlotIdx = Number(sTile.dataset.wbSlot);
             break;
         }
+        const dock = el.closest ? el.closest('.workbench-dock') : null;
+        if (dock) {
+            hoveredInventoryDock = true;
+            break;
+        }
     }
     drag.hoverMachineId = hoveredMachineId;
     drag.hoverSlotIdx = Number.isInteger(hoveredSlotIdx) ? hoveredSlotIdx : null;
+    drag.hoverCraftIdx = Number.isInteger(hoveredCraftIdx) ? hoveredCraftIdx : null;
+    drag.hoverInventoryDock = hoveredInventoryDock || Number.isInteger(hoveredSlotIdx);
 
     if (els.factoryBody) {
         for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
             const mId = card.dataset.machineCard;
-            if (mId !== hoveredMachineId) {
+            if (mId !== hoveredMachineId || drag.sourceType !== 'inventory') {
                 card.classList.remove('is-drop-hover', 'is-drop-blocked');
             } else {
                 const check = canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId);
@@ -3149,19 +3233,43 @@ function updateWorkbenchDragPointer(clientX, clientY) {
 
         for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
             const idx = Number(tile.dataset.wbSlot);
-            if (idx !== drag.hoverSlotIdx || idx === drag.slotIndex) {
-                tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
-            } else {
-                const dst = meta.factory?.workbenchSlots?.[idx];
-                if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
-                    tile.classList.add('is-wb-drop-hover');
-                    tile.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
-                } else if (drag.heldQty === drag.stackQty) {
-                    tile.classList.add('is-wb-drop-swap');
-                    tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-blocked');
+            if (drag.sourceType === 'inventory') {
+                if (idx !== drag.hoverSlotIdx || idx === drag.slotIndex) {
+                    tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
                 } else {
-                    tile.classList.add('is-wb-drop-blocked');
-                    tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap');
+                    const dst = meta.factory?.workbenchSlots?.[idx];
+                    if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
+                        tile.classList.add('is-wb-drop-hover');
+                        tile.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
+                    } else if (drag.heldQty === drag.stackQty) {
+                        tile.classList.add('is-wb-drop-swap');
+                        tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-blocked');
+                    } else {
+                        tile.classList.add('is-wb-drop-blocked');
+                        tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap');
+                    }
+                }
+            } else {
+                tile.classList.toggle('is-wb-drop-hover', idx === drag.hoverSlotIdx);
+                tile.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
+            }
+        }
+
+        for (const cellEl of els.factoryBody.querySelectorAll('[data-craft-cell]')) {
+            const cIdx = Number(cellEl.dataset.craftCell);
+            if (cIdx !== drag.hoverCraftIdx || (drag.sourceType === 'craft' && cIdx === drag.craftIndex)) {
+                cellEl.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
+            } else {
+                const dst = meta.factory?.craftGrid?.[cIdx];
+                if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
+                    cellEl.classList.add('is-wb-drop-hover');
+                    cellEl.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
+                } else if (drag.sourceType === 'inventory' || drag.heldQty === drag.stackQty) {
+                    cellEl.classList.add('is-wb-drop-swap');
+                    cellEl.classList.remove('is-wb-drop-hover', 'is-wb-drop-blocked');
+                } else {
+                    cellEl.classList.add('is-wb-drop-blocked');
+                    cellEl.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap');
                 }
             }
         }
@@ -3178,22 +3286,49 @@ window.addEventListener('pointerup', (e) => {
     const drag = workbenchState.drag;
     if (!drag || e.pointerId !== drag.pointerId) return;
     const wasActive = drag.active;
-    const targetMachine = drag.hoverMachineId;
-    const targetSlotIdx = drag.hoverSlotIdx;
-    const { slotIndex, heldQty } = drag;
+    const {
+        sourceType,
+        slotIndex,
+        craftIndex,
+        heldQty,
+        hoverMachineId,
+        hoverSlotIdx,
+        hoverCraftIdx,
+        hoverInventoryDock
+    } = drag;
     cleanupWorkbenchDrag();
 
     if (state !== STATE.FACTORY) return;
+
     if (wasActive) {
-        if (targetMachine) {
-            handleDropSlotToMachine(targetMachine, slotIndex, heldQty);
-        } else if (Number.isInteger(targetSlotIdx)) {
-            handleDropSlotToSlot(slotIndex, targetSlotIdx, heldQty);
+        if (sourceType === 'inventory') {
+            if (hoverMachineId) {
+                handleDropSlotToMachine(hoverMachineId, slotIndex, heldQty);
+            } else if (Number.isInteger(hoverCraftIdx)) {
+                handleDropInventoryToCraftCell(slotIndex, hoverCraftIdx, heldQty);
+            } else if (Number.isInteger(hoverSlotIdx)) {
+                handleDropSlotToSlot(slotIndex, hoverSlotIdx, heldQty);
+            }
+        } else if (sourceType === 'craft') {
+            if (Number.isInteger(hoverCraftIdx)) {
+                handleDropCraftToCraftCell(craftIndex, hoverCraftIdx, heldQty);
+            } else if (hoverInventoryDock) {
+                handleReturnCraftCellToInventory(craftIndex, heldQty);
+            }
         }
-    } else {
+    } else if (sourceType === 'inventory') {
         workbenchState.selectedSlot = workbenchState.selectedSlot === slotIndex ? null : slotIndex;
         clearWorkbenchFeedback();
         applyWorkbenchSelectionHighlights();
+    } else if (sourceType === 'craft') {
+        if (Number.isInteger(workbenchState.selectedSlot)) {
+            const selSlot = meta.factory?.workbenchSlots?.[workbenchState.selectedSlot];
+            if (selSlot && selSlot.qty > 0) {
+                handleDropInventoryToCraftCell(workbenchState.selectedSlot, craftIndex, 1);
+                return;
+            }
+        }
+        handleReturnCraftCellToInventory(craftIndex, 1);
     }
 });
 
@@ -3202,177 +3337,126 @@ window.addEventListener('pointercancel', (e) => {
     cleanupWorkbenchDrag();
 });
 
-function formatJobInputsText(machine, snap) {
-    const parts = [];
+function machineIconSvg(machineId) {
+    let inner = '';
+    switch (machineId) {
+        case 'crusher':
+            inner = `<polygon points="4,6 11,13 7,17 4,14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><polygon points="24,6 17,13 21,17 24,14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><polygon points="10,20 14,16 18,20 15,24 11,24" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.6"/>`;
+            break;
+        case 'smelter':
+            inner = `<path d="M7 23h14l-1.5-9h-11Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 4c3 3 4 5.5 2 8.5-1.2-1-1.2-2.2-2-3.2-1.8 1.4-2.5 3.4-.5 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`;
+            break;
+        case 'refiner':
+            inner = `<polygon points="14,3 23,8 23,18 14,25 5,18 5,8" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="14" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/>`;
+            break;
+        case 'roller':
+            inner = `<circle cx="9" cy="10" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="19" cy="10" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="18" x2="24" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="6" y1="22" x2="22" y2="22" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.6" stroke-linecap="round"/>`;
+            break;
+        case 'presser':
+            inner = `<line x1="14" y1="3" x2="14" y2="11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><rect x="7" y="11" width="14" height="4" rx="1" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.7"/><rect x="6" y="19" width="16" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/>`;
+            break;
+        case 'extruder':
+            inner = `<polygon points="4,7 14,9 14,19 4,21" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><line x1="14" y1="12" x2="24" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="14" y1="16" x2="24" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`;
+            break;
+        case 'cutter':
+            inner = `<line x1="14" y1="3" x2="14" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polygon points="6,19 22,19 20,24 8,24" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><polyline points="10,13 14,17 18,13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
+            break;
+        case 'edger':
+            inner = `<polygon points="5,22 23,6 21,15 11,23" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><line x1="5" y1="10" x2="13" y2="5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
+            break;
+        case 'stamper':
+            inner = `<circle cx="14" cy="14" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><polygon points="14,8 20,14 14,20 8,14" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.6"/>`;
+            break;
+        case 'triBuilder':
+            inner = `<polygon points="14,4 24,22 4,22" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`;
+            break;
+        case 'sqBuilder':
+            inner = `<rect x="6" y="6" width="16" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2"/>`;
+            break;
+        case 'hexWelder':
+        default:
+            inner = `<polygon points="14,3 23,8.5 23,19.5 14,25 5,19.5 5,8.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`;
+            break;
+    }
+    return `<svg viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
+}
+
+function formatMachineLiveStatusHtml(machine, snap, jobSys, sysColor) {
+    if (!snap.hasJob || !jobSys) {
+        return 'Idle · Drop items here';
+    }
+    if (snap.active) {
+        return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span> · ${snap.batchesLeft} queued`;
+    }
+    const missing = [];
     for (const [mat, req] of Object.entries(machine.inputs)) {
         const have = Math.floor(snap.loaded[mat] || 0);
-        parts.push(`${stageLabel(mat)}: ${have.toLocaleString()} (${req}/batch)`);
+        if (have < req) {
+            missing.push(`${req - have} ${stageLabel(mat)}`);
+        }
     }
-    return parts.join(' · ');
+    return `<span style="color:${sysColor};font-weight:700;">${jobSys.metalName}</span> · Need ${missing.join(', ') || 'inputs'}`;
+}
+
+function formatConcreteRecipeForMetal(machine, sys) {
+    const inParts = Object.entries(machine.inputs).map(([mat, req]) => `${req} ${stageLabel(mat)}`);
+    if (machine.outputShape) {
+        const sh = COMPONENT_SHAPES.find(s => s.id === machine.outputShape);
+        return `${inParts.join(' + ')} → 1 ${sys.metalName} ${sh ? sh.name : machine.outputShape}`;
+    }
+    const outParts = Object.entries(machine.outputs || {}).map(([mat, gain]) => `${gain} ${stageLabel(mat)}`);
+    return `${inParts.join(' + ')} → ${outParts.join(' + ')}`;
+}
+
+function openMachineInfo(machineId) {
+    const m = findMachine(machineId);
+    if (!m || !els.machineInfoOverlay) return;
+    const f = meta.factory;
+    const tier = f?.machines?.[m.id] || 1;
+    const cycleSec = machineCycleTime(f, m);
+    const primaryStage = Object.keys(m.inputs)[0] || 'raw';
+
+    if (els.machineInfoIcon) els.machineInfoIcon.innerHTML = machineIconSvg(m.id);
+    if (els.machineInfoStage) els.machineInfoStage.textContent = `${m.group.toUpperCase()} · ${m.stage.toUpperCase()} · TIER ${tier}`;
+    if (els.machineInfoTitle) els.machineInfoTitle.textContent = m.name.toUpperCase();
+    if (els.machineInfoSpeed) {
+        els.machineInfoSpeed.textContent = `Tier ${tier} (${machineSpeedMultiplier(tier).toFixed(2)}× speed) · Cycle: ${cycleSec.toFixed(2)}s · Rule: ${m.recipe}`;
+    }
+    if (els.machineInfoDesc) {
+        els.machineInfoDesc.textContent = `${m.desc} Drag any compatible metal stack from your Inventory onto this machine to start processing. Craft a higher-tier ${m.name} on the 8×6 Workbench using its Machine Blueprint to boost processing speed.`;
+    }
+    if (els.machineInfoRecipes) {
+        els.machineInfoRecipes.innerHTML = STAR_SYSTEMS.map((sys) => {
+            const unlocked = Boolean(f?.systems?.[sys.id]?.unlocked);
+            const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
+            const formula = formatConcreteRecipeForMetal(m, sys);
+            return `
+                <div class="machine-recipe-row ${unlocked ? '' : 'is-locked'}">
+                    <span class="machine-recipe-metal" style="color:${iconColor};">
+                        ${materialStageSvg(primaryStage, iconColor)}
+                        <span>${sys.metalName}${unlocked ? '' : ' (Locked)'}</span>
+                    </span>
+                    <span class="machine-recipe-formula">${formula}</span>
+                </div>
+            `;
+        }).join('');
+    }
+    showOverlay(els.machineInfoOverlay);
+}
+
+function closeMachineInfo() {
+    if (els.machineInfoOverlay) {
+        els.machineInfoOverlay.classList.add('hidden');
+    }
 }
 
 function workbenchSlotsSignature(factory) {
     const slots = factory?.workbenchSlots || [];
-    return slots.map(s => (s ? `${s.systemId}:${s.stageId}` : '_')).join('|');
+    const overflowLen = Array.isArray(factory?.workbenchOverflow) ? factory.workbenchOverflow.length : 0;
+    return `${slots.map(s => (s ? `${s.systemId}:${s.stageId}` : '_')).join('|')}#${overflowLen}`;
 }
 
-function updateFactoryLiveUI() {
-    if (!els.factoryBody || state !== STATE.FACTORY) return;
-    refreshFactoryHeader();
-    const f = meta.factory;
-
-    for (const m of FACTORY_MACHINES) {
-        const snap = machineJobSnapshot(f, m.id);
-        if (!snap) continue;
-        const bar = els.factoryBody.querySelector(`[data-live-mbar="${m.id}"]`);
-        if (bar) bar.style.width = `${snap.progressPct.toFixed(1)}%`;
-
-        const timeEl = els.factoryBody.querySelector(`[data-live-mtime="${m.id}"]`);
-        if (timeEl) {
-            timeEl.textContent = snap.active ? `${snap.remainingSec.toFixed(1)}s left` : `${snap.cycleSec.toFixed(2)}s / batch`;
-        }
-
-        const statusEl = els.factoryBody.querySelector(`[data-live-mstatus="${m.id}"]`);
-        if (statusEl) {
-            if (snap.active) {
-                statusEl.textContent = `Processing ${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'}`;
-            } else if (snap.waitingInputs) {
-                statusEl.textContent = 'Waiting for remaining inputs';
-            } else {
-                statusEl.textContent = 'Idle';
-            }
-        }
-
-        const batchEl = els.factoryBody.querySelector(`[data-live-mbatch="${m.id}"]`);
-        if (batchEl && snap.hasJob) {
-            batchEl.textContent = snap.active
-                ? `${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'} queued`
-                : 'Staged';
-        }
-    }
-
-    if (!workbenchState.drag?.active) {
-        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
-            const idx = Number(tile.dataset.wbSlot);
-            const slot = f.workbenchSlots?.[idx];
-            const qtyEl = tile.querySelector('[data-live-wb-qty]');
-            if (qtyEl && slot) {
-                qtyEl.textContent = formatCompactCount(slot.qty);
-            }
-        }
-        if (Number.isInteger(workbenchState.hoveredSlot)) {
-            const tipCount = workbenchState.tooltipEl?.querySelector('.wb-tooltip-meta');
-            const hovered = f.workbenchSlots?.[workbenchState.hoveredSlot];
-            if (tipCount && hovered) {
-                tipCount.textContent = `Count: ${hovered.qty.toLocaleString()}`;
-            }
-        }
-    }
-
-    for (const bp of f.blueprints) {
-        const stockEl = els.factoryBody.querySelector(`[data-live-bp-stock="${bp.id}"]`);
-        const craftEl = els.factoryBody.querySelector(`[data-live-bp-craft="${bp.id}"]`);
-        const btnEl = els.factoryBody.querySelector(`[data-bp-assemble="${bp.id}"]`);
-        if (stockEl) stockEl.textContent = `Stock: ${bp.stock || 0}`;
-        const ready = canAssembleBlueprint(f, bp);
-        const magFull = totalMagazineStock(f) >= maxMagazineCapacity(f);
-        if (craftEl) {
-            craftEl.textContent = magFull
-                ? 'Wall Magazine full'
-                : (ready ? `Ready (+${FACTORY_CONFIG.roundsPerAssembly} rounds)` : 'Missing shaped components');
-        }
-        if (btnEl) {
-            btnEl.disabled = !ready || magFull;
-        }
-    }
-
-    for (const sys of STAR_SYSTEMS) {
-        for (const sh of COMPONENT_SHAPES) {
-            const k = componentKey(sh.id, sys.id);
-            const cEl = els.factoryBody.querySelector(`[data-live-comp="${k}"]`);
-            if (cEl) cEl.textContent = `Owned: ${(f.components[k] || 0).toLocaleString()}`;
-        }
-    }
-}
-
-function renderFactoryMachinesTab() {
-    const f = meta.factory;
-    const prevMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area')?.scrollTop || 0;
-    const prevWbScroll = els.factoryBody.querySelector('.workbench-slots-grid')?.scrollTop || 0;
-
-    hideWorkbenchTooltip();
-    els.factoryBody.classList.add('is-workbench-layout');
-
-    const groups = ['Refining', 'Forming', 'Cutting & Edges', 'Shapes & Welding'];
-    const groupHtml = groups.map((groupName) => {
-        const groupMachines = FACTORY_MACHINES.filter(m => m.group === groupName);
-        const cardsHtml = groupMachines.map((m) => {
-            const tier = f.machines[m.id] || 1;
-            const cost = machineUpgradeCost(m, tier);
-            const snap = machineJobSnapshot(f, m.id);
-            const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
-            const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
-
-            const stateCls = snap.active
-                ? 'is-active-job'
-                : (snap.waitingInputs ? 'is-waiting-job' : '');
-
-            const hopperHtml = snap.hasJob && jobSys
-                ? `
-                    <div class="machine-hopper">
-                        <div class="machine-hopper-metal">
-                            <span style="color:${sysColor};">${jobSys.metalName}</span>
-                            <span data-live-mbatch="${m.id}">${snap.active ? `${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'} queued` : 'Staged'}</span>
-                        </div>
-                        <div class="machine-hopper-inputs">${formatJobInputsText(m, snap)}</div>
-                    </div>
-                `
-                : `
-                    <div class="machine-hopper">
-                        <span>Drop items from Workbench below (${snap.cycleSec.toFixed(2)}s / batch)</span>
-                    </div>
-                `;
-
-            const statusText = snap.active
-                ? `Processing ${snap.batchesLeft} batch${snap.batchesLeft === 1 ? '' : 'es'}`
-                : (snap.waitingInputs ? 'Waiting for remaining inputs' : 'Idle');
-            const timeText = snap.active
-                ? `${snap.remainingSec.toFixed(1)}s left`
-                : `${snap.cycleSec.toFixed(2)}s / batch`;
-
-            return `
-                <div class="machine-card ${stateCls}" data-machine-card="${m.id}">
-                    <div class="machine-head">
-                        <span class="machine-stage">${m.stage}</span>
-                        <span class="machine-tier">TIER ${tier.toLocaleString()}</span>
-                    </div>
-                    <div class="machine-name">${m.name}</div>
-                    <div class="machine-recipe">${m.recipe}</div>
-                    <div class="machine-desc">${m.desc}</div>
-                    ${hopperHtml}
-                    <div class="machine-timer-row">
-                        <span data-live-mstatus="${m.id}">${statusText}</span>
-                        <span class="machine-time-left" data-live-mtime="${m.id}">${timeText}</span>
-                    </div>
-                    <div class="machine-bar"><div class="machine-bar-fill" data-live-mbar="${m.id}" style="width:${snap.progressPct.toFixed(1)}%"></div></div>
-                    <div class="machine-actions-row">
-                        <button type="button" class="tower-action-btn" data-upgrade-machine="${m.id}" ${!Number.isFinite(cost) || meta.cores < cost ? 'disabled' : ''}>
-                            Upgrade · ◈ ${cost.toLocaleString()}
-                        </button>
-                        ${snap.hasJob ? `<button type="button" class="machine-cancel-btn" data-cancel-machine="${m.id}">Cancel</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        return `
-            <div class="machine-group-block">
-                <h4 class="towers-section-title">${groupName.toUpperCase()}</h4>
-                <div class="machine-grid-3">${cardsHtml}</div>
-            </div>
-        `;
-    }).join('');
-
+function buildInventorySlotsMarkup(f) {
     const totalSlots = workbenchSlotCount(f);
     const slots = f.workbenchSlots || [];
     let occupiedCount = 0;
@@ -3397,23 +3481,24 @@ function renderFactoryMachinesTab() {
             `);
         } else {
             slotsHtml.push(`
-                <div class="workbench-slot is-empty" data-wb-slot="${i}" aria-label="Empty workbench slot ${i + 1}"></div>
+                <div class="workbench-slot is-empty" data-wb-slot="${i}" aria-label="Empty inventory slot ${i + 1}"></div>
             `);
         }
     }
+    return { slotsHtml: slotsHtml.join(''), occupiedCount, totalSlots };
+}
 
+function renderInventoryDockHtml(f) {
+    const { slotsHtml, occupiedCount, totalSlots } = buildInventorySlotsMarkup(f);
     const overflowCount = Array.isArray(f.workbenchOverflow) ? f.workbenchOverflow.length : 0;
     const slotUpCost = workbenchSlotUpgradeCost(f.wbSlotLevel || 0);
     const hintInfo = getWorkbenchHintText();
 
-    els.factoryBody.innerHTML = `
-        <div class="machines-scroll-area">
-            ${groupHtml}
-        </div>
-        <section class="workbench-dock" aria-label="Forge Workbench" data-wb-sig="${workbenchSlotsSignature(f)}">
+    return `
+        <section class="workbench-dock" aria-label="Forge Inventory" data-wb-sig="${workbenchSlotsSignature(f)}">
             <div class="workbench-header">
                 <div class="workbench-title-group">
-                    <h3 class="towers-section-title">WORKBENCH</h3>
+                    <h3 class="towers-section-title">INVENTORY</h3>
                     <span class="workbench-slot-count">${occupiedCount} / ${totalSlots} Slots${overflowCount > 0 ? ` · ${overflowCount} queued` : ''}</span>
                     <span class="workbench-hint ${hintInfo.cls}" data-wb-hint>${hintInfo.text}</span>
                 </div>
@@ -3423,33 +3508,13 @@ function renderFactoryMachinesTab() {
                     </button>
                 </div>
             </div>
-            <div class="workbench-slots-grid">${slotsHtml.join('')}</div>
+            <div class="workbench-slots-grid">${slotsHtml}</div>
         </section>
     `;
+}
 
-    const newMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area');
-    if (newMachinesScroll) newMachinesScroll.scrollTop = prevMachinesScroll;
-    const newWbScroll = els.factoryBody.querySelector('.workbench-slots-grid');
-    if (newWbScroll) newWbScroll.scrollTop = prevWbScroll;
-
-    const slotUpBtn = els.factoryBody.querySelector('#btn-wb-slots-up');
-    if (slotUpBtn) {
-        slotUpBtn.addEventListener('click', () => {
-            const curLv = meta.factory.wbSlotLevel || 0;
-            const cost = workbenchSlotUpgradeCost(curLv);
-            if (!Number.isFinite(cost) || meta.cores < cost) return;
-            meta.cores -= cost;
-            meta.factory.wbSlotLevel = curLv + 1;
-            const targetLen = workbenchSlotCount(meta.factory);
-            while (meta.factory.workbenchSlots.length < targetLen) {
-                meta.factory.workbenchSlots.push(null);
-            }
-            saveMeta();
-            refreshCores();
-            renderFactory();
-        });
-    }
-
+function bindInventorySlotTiles() {
+    if (!els.factoryBody) return;
     for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
         const idx = Number(tile.dataset.wbSlot);
         const slot = meta.factory.workbenchSlots?.[idx];
@@ -3469,13 +3534,16 @@ function renderFactoryMachinesTab() {
             const liveSlot = meta.factory.workbenchSlots?.[idx];
             if (!liveSlot || liveSlot.qty <= 0) return;
 
+            const defaultOne = activeFactoryTab === 'workbench';
             workbenchState.drag = {
+                sourceType: 'inventory',
                 slotIndex: idx,
+                craftIndex: null,
                 systemId: liveSlot.systemId,
                 stageId: liveSlot.stageId,
                 stackQty: liveSlot.qty,
-                heldQty: liveSlot.qty,
-                bubbleId: 'all',
+                heldQty: defaultOne ? Math.min(liveSlot.qty, 1) : liveSlot.qty,
+                bubbleId: defaultOne ? '1' : 'all',
                 pointerId: e.pointerId,
                 startX: e.clientX,
                 startY: e.clientY,
@@ -3483,10 +3551,209 @@ function renderFactoryMachinesTab() {
                 ghostEl: null,
                 bubblesEl: null,
                 hoverMachineId: null,
-                hoverSlotIdx: null
+                hoverSlotIdx: null,
+                hoverCraftIdx: null,
+                hoverInventoryDock: false
             };
         });
     }
+}
+
+function bindInventoryDockControls() {
+    const slotUpBtn = els.factoryBody?.querySelector('#btn-wb-slots-up');
+    if (slotUpBtn) {
+        slotUpBtn.addEventListener('click', () => {
+            const curLv = meta.factory.wbSlotLevel || 0;
+            const cost = workbenchSlotUpgradeCost(curLv);
+            if (!Number.isFinite(cost) || meta.cores < cost) return;
+            meta.cores -= cost;
+            meta.factory.wbSlotLevel = curLv + 1;
+            const targetLen = workbenchSlotCount(meta.factory);
+            while (meta.factory.workbenchSlots.length < targetLen) {
+                meta.factory.workbenchSlots.push(null);
+            }
+            saveMeta();
+            refreshCores();
+            refreshInventoryDock();
+        });
+    }
+    bindInventorySlotTiles();
+}
+
+function refreshInventoryDock() {
+    if (!els.factoryBody || state !== STATE.FACTORY) return;
+    if (activeFactoryTab !== 'machines' && activeFactoryTab !== 'workbench') return;
+    const dock = els.factoryBody.querySelector('.workbench-dock');
+    const grid = els.factoryBody.querySelector('.workbench-slots-grid');
+    if (!dock || !grid) return;
+
+    const f = meta.factory;
+    const prevWbScroll = grid.scrollTop || 0;
+    hideWorkbenchTooltip();
+
+    const { slotsHtml, occupiedCount, totalSlots } = buildInventorySlotsMarkup(f);
+    grid.innerHTML = slotsHtml;
+    grid.scrollTop = prevWbScroll;
+    dock.dataset.wbSig = workbenchSlotsSignature(f);
+
+    const overflowCount = Array.isArray(f.workbenchOverflow) ? f.workbenchOverflow.length : 0;
+    const countEl = dock.querySelector('.workbench-slot-count');
+    if (countEl) {
+        countEl.textContent = `${occupiedCount} / ${totalSlots} Slots${overflowCount > 0 ? ` · ${overflowCount} queued` : ''}`;
+    }
+
+    const slotUpCost = workbenchSlotUpgradeCost(f.wbSlotLevel || 0);
+    const slotUpBtn = dock.querySelector('#btn-wb-slots-up');
+    if (slotUpBtn) {
+        slotUpBtn.textContent = `+4 Slots · ◈ ${slotUpCost.toLocaleString()}`;
+        slotUpBtn.disabled = !Number.isFinite(slotUpCost) || meta.cores < slotUpCost;
+    }
+
+    bindInventorySlotTiles();
+    applyWorkbenchSelectionHighlights();
+}
+
+function updateFactoryLiveUI() {
+    if (!els.factoryBody || state !== STATE.FACTORY) return;
+    refreshFactoryHeader();
+    const f = meta.factory;
+
+    for (const m of FACTORY_MACHINES) {
+        const snap = machineJobSnapshot(f, m.id);
+        if (!snap) continue;
+        const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
+        const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
+
+        const card = els.factoryBody.querySelector(`[data-machine-card="${m.id}"]`);
+        if (card) {
+            card.classList.toggle('is-active-job', snap.active);
+            card.classList.toggle('is-waiting-job', snap.waitingInputs);
+        }
+
+        const tierEl = els.factoryBody.querySelector(`[data-live-mtier="${m.id}"]`);
+        if (tierEl) {
+            tierEl.textContent = `T${f.machines?.[m.id] || 1}`;
+        }
+
+        const bar = els.factoryBody.querySelector(`[data-live-mbar="${m.id}"]`);
+        if (bar) bar.style.width = `${snap.progressPct.toFixed(1)}%`;
+
+        const timeEl = els.factoryBody.querySelector(`[data-live-mtime="${m.id}"]`);
+        if (timeEl) {
+            timeEl.textContent = snap.active ? `${snap.remainingSec.toFixed(1)}s` : `${snap.cycleSec.toFixed(2)}s`;
+        }
+
+        const statusEl = els.factoryBody.querySelector(`[data-live-mstatus="${m.id}"]`);
+        if (statusEl) {
+            const nextHtml = formatMachineLiveStatusHtml(m, snap, jobSys, sysColor);
+            if (statusEl.dataset.prevHtml !== nextHtml) {
+                statusEl.innerHTML = nextHtml;
+                statusEl.dataset.prevHtml = nextHtml;
+            }
+        }
+
+        const cancelBtn = els.factoryBody.querySelector(`[data-cancel-machine="${m.id}"]`);
+        if (cancelBtn) {
+            cancelBtn.classList.toggle('hidden', !snap.hasJob);
+        }
+    }
+
+    if (!workbenchState.drag?.active) {
+        for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
+            const idx = Number(tile.dataset.wbSlot);
+            const slot = f.workbenchSlots?.[idx];
+            const qtyEl = tile.querySelector('[data-live-wb-qty]');
+            if (qtyEl && slot) {
+                qtyEl.textContent = formatCompactCount(slot.qty);
+            }
+        }
+        if (Number.isInteger(workbenchState.hoveredSlot)) {
+            const tipCount = workbenchState.tooltipEl?.querySelector('.wb-tooltip-meta');
+            const hovered = f.workbenchSlots?.[workbenchState.hoveredSlot];
+            if (tipCount && hovered) {
+                tipCount.textContent = `Count: ${hovered.qty.toLocaleString()}`;
+            }
+        }
+    }
+
+    for (const sys of STAR_SYSTEMS) {
+        for (const sh of COMPONENT_SHAPES) {
+            const k = componentKey(sh.id, sys.id);
+            const cEl = els.factoryBody.querySelector(`[data-live-comp="${k}"]`);
+            if (cEl) cEl.textContent = `Owned: ${(f.components[k] || 0).toLocaleString()}`;
+        }
+    }
+}
+
+function renderFactoryMachinesTab() {
+    const f = meta.factory;
+    const prevMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area')?.scrollTop || 0;
+    const prevWbScroll = els.factoryBody.querySelector('.workbench-slots-grid')?.scrollTop || 0;
+
+    hideWorkbenchTooltip();
+    els.factoryBody.classList.add('is-workbench-layout');
+    refreshFactoryHeader();
+
+    const groups = ['Refining', 'Forming', 'Cutting & Edges', 'Shapes & Welding'];
+    const groupHtml = groups.map((groupName) => {
+        const groupMachines = FACTORY_MACHINES.filter(m => m.group === groupName);
+        const cardsHtml = groupMachines.map((m) => {
+            const snap = machineJobSnapshot(f, m.id);
+            const tier = f.machines?.[m.id] || 1;
+            const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
+            const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
+
+            const stateCls = snap.active
+                ? 'is-active-job'
+                : (snap.waitingInputs ? 'is-waiting-job' : '');
+            const statusHtml = formatMachineLiveStatusHtml(m, snap, jobSys, sysColor);
+            const timeText = snap.active
+                ? `${snap.remainingSec.toFixed(1)}s`
+                : `${snap.cycleSec.toFixed(2)}s`;
+
+            return `
+                <div class="machine-card ${stateCls}" data-machine-card="${m.id}">
+                    <div class="machine-card-top">
+                        <span class="machine-icon-box">${machineIconSvg(m.id)}</span>
+                        <div class="machine-title-col">
+                            <div class="machine-name">${m.name}<span class="machine-tier-badge" data-live-mtier="${m.id}">T${tier}</span></div>
+                            <div class="machine-simple-desc">${m.simpleDesc}</div>
+                        </div>
+                        <button type="button" class="machine-info-btn" data-machine-info="${m.id}" aria-label="Recipes and details for ${m.name}" title="Recipes &amp; Info">i</button>
+                    </div>
+                    <div class="machine-live-row">
+                        <span class="machine-live-status" data-live-mstatus="${m.id}">${statusHtml}</span>
+                        <span class="machine-live-right">
+                            <button type="button" class="machine-cancel-btn ${snap.hasJob ? '' : 'hidden'}" data-cancel-machine="${m.id}">Cancel</button>
+                            <span class="machine-time-left" data-live-mtime="${m.id}">${timeText}</span>
+                        </span>
+                    </div>
+                    <div class="machine-bar"><div class="machine-bar-fill" data-live-mbar="${m.id}" style="width:${snap.progressPct.toFixed(1)}%"></div></div>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div class="machine-group-block">
+                <h4 class="towers-section-title">${groupName.toUpperCase()}</h4>
+                <div class="machine-grid-3">${cardsHtml}</div>
+            </div>
+        `;
+    }).join('');
+
+    els.factoryBody.innerHTML = `
+        <div class="machines-scroll-area">
+            ${groupHtml}
+        </div>
+        ${renderInventoryDockHtml(f)}
+    `;
+
+    const newMachinesScroll = els.factoryBody.querySelector('.machines-scroll-area');
+    if (newMachinesScroll) newMachinesScroll.scrollTop = prevMachinesScroll;
+    const newWbScroll = els.factoryBody.querySelector('.workbench-slots-grid');
+    if (newWbScroll) newWbScroll.scrollTop = prevWbScroll;
+
+    bindInventoryDockControls();
 
     for (const card of els.factoryBody.querySelectorAll('[data-machine-card]')) {
         card.addEventListener('click', (e) => {
@@ -3499,313 +3766,348 @@ function renderFactoryMachinesTab() {
         });
     }
 
+    for (const btn of els.factoryBody.querySelectorAll('[data-machine-info]')) {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openMachineInfo(btn.dataset.machineInfo);
+        });
+    }
+
     for (const btn of els.factoryBody.querySelectorAll('[data-cancel-machine]')) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const id = btn.dataset.cancelMachine;
             if (cancelMachineJob(meta.factory, id)) {
-                showWorkbenchFeedback('Job canceled. Remaining items returned to Workbench.');
+                showWorkbenchFeedback('Job canceled. Remaining items returned to Inventory.');
                 saveMeta();
-                renderFactory();
+                refreshInventoryDock();
+                updateFactoryLiveUI();
+                applyWorkbenchSelectionHighlights();
             }
-        });
-    }
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-upgrade-machine]')) {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const id = btn.dataset.upgradeMachine;
-            const m = findMachine(id);
-            if (!m) return;
-            const cur = meta.factory.machines[id] || 1;
-            const cost = machineUpgradeCost(m, cur);
-            if (!Number.isFinite(cost) || meta.cores < cost) return;
-            meta.cores -= cost;
-            meta.factory.machines[id] = cur + 1;
-            saveMeta();
-            refreshCores();
-            renderFactory();
         });
     }
 
     applyWorkbenchSelectionHighlights();
 }
 
-function renderFactoryBlueprintsTab() {
-    els.factoryBody.classList.remove('is-workbench-layout');
+function countOwnedAndPlacedForItem(f, systemId, stageId) {
+    let count = 0;
+    for (const slot of (f.workbenchSlots || [])) {
+        if (slot && slot.systemId === systemId && slot.stageId === stageId) {
+            count += slot.qty;
+        }
+    }
+    for (const cell of (f.craftGrid || [])) {
+        if (cell && cell.systemId === systemId && cell.stageId === stageId) {
+            count += cell.qty;
+        }
+    }
+    return count;
+}
+
+function renderFactoryWorkbenchTab() {
     const f = meta.factory;
-    const tpl = findTemplate(factoryDraft.templateId);
-    while (factoryDraft.slots.length < tpl.slots.length) factoryDraft.slots.push(null);
-    if (factoryDraft.slots.length > tpl.slots.length) factoryDraft.slots.length = tpl.slots.length;
+    const prevUpperScroll = els.factoryBody.querySelector('.craft-upper-split')?.scrollTop || 0;
+    const prevWbScroll = els.factoryBody.querySelector('.workbench-slots-grid')?.scrollTop || 0;
 
-    const slotObjs = tpl.slots.map((shapeId, idx) => {
-        const sysId = factoryDraft.slots[idx];
-        return sysId ? { shape: shapeId, system: sysId } : null;
-    });
-    const preview = computeBlueprintStats(slotObjs);
-    const maxBps = maxBlueprintCount(f.tier);
-    const canAddNew = factoryDraft.editingId || f.blueprints.length < maxBps;
+    hideWorkbenchTooltip();
+    els.factoryBody.classList.add('is-workbench-layout');
+    refreshFactoryHeader();
 
-    const tplButtonsHtml = FACTORY_TEMPLATES.map((t) => {
-        const locked = t.minFactoryTier > f.tier;
-        const active = t.id === tpl.id;
-        return `
-            <button type="button" class="palette-btn ${active ? 'active' : ''}" data-bp-tpl="${t.id}" ${locked ? 'disabled' : ''}>
-                ${t.name} (${t.slots.length})${locked ? ` · T${t.minFactoryTier}` : ''}
-            </button>
-        `;
-    }).join('');
+    const craftGrid = f.craftGrid || [];
+    const craftGhost = f.craftGhost || [];
+    const hasAnyPlaced = craftGrid.some(c => c && c.qty > 0);
+    const hasAnyGhost = craftGhost.some(g => g && g.qty > 0);
 
-    const paletteHtml = STAR_SYSTEMS.map((sys) => {
-        const unlocked = Boolean(f.systems[sys.id]?.unlocked);
-        const active = factoryDraft.selectedSystem === sys.id;
-        return `
-            <button type="button" class="palette-btn ${active ? 'active' : ''}" data-bp-palette="${sys.id}" ${unlocked ? '' : 'disabled'}>
-                <span class="palette-swatch" style="background:${sys.color};box-shadow:0 0 8px ${sys.color};"></span>
-                ${sys.colorName}${unlocked ? '' : ' 🔒'}
-            </button>
-        `;
-    }).join('') + `
-        <button type="button" class="palette-btn ${factoryDraft.selectedSystem === null ? 'active' : ''}" data-bp-palette="clear">
-            Clear Slot
-        </button>
-    `;
+    const cellsHtml = [];
+    for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
+        const placed = craftGrid[i];
+        const ghost = craftGhost[i];
+        const classes = ['craft-cell'];
+        let styleStr = '';
+        let innerHtml = '';
 
-    const slotsHtml = tpl.slots.map((shapeId, idx) => {
-        const sh = COMPONENT_SHAPES.find(s => s.id === shapeId);
-        const sysId = factoryDraft.slots[idx];
-        const sys = sysId ? findSystem(sysId) : null;
-        const styleAttr = sys ? `style="--slot-color:${sys.color};--slot-glow:${sys.glow};"` : '';
-        return `
-            <button type="button" class="bp-slot-btn ${sys ? 'is-filled' : ''}" data-bp-slot="${idx}" ${styleAttr}>
-                <span class="bp-slot-glyph" style="color:${sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#6f8aa6'};">${sh.symbol}</span>
-                <span class="bp-slot-label">${sys ? `${sys.colorName} ${sh.name}` : `Empty ${sh.name}`}</span>
-            </button>
-        `;
-    }).join('');
-
-    const sigChips = Object.keys(preview.signatures).map((sigKey) => {
-        const sys = STAR_SYSTEMS.find(s => s.signature === sigKey);
-        return sys
-            ? `<span class="guide-stat-chip" style="border-color:${hexToRgba(sys.color, 0.5)};color:${sys.id === 'black' ? '#d8b4fe' : sys.color};">${sys.signatureName}</span>`
-            : '';
-    }).join('');
-
-    const magFull = totalMagazineStock(f) >= maxMagazineCapacity(f);
-    const savedHtml = f.blueprints.length === 0
-        ? `<p class="shop-sub">No blueprints saved yet. Fill template slots on the left and click Save Blueprint to assemble rounds into your Wall Magazine.</p>`
-        : f.blueprints.map((bp, idx) => {
-            const st = computeBlueprintStats(bp.slots);
-            const glyphs = bp.slots.map((s, sIdx) => {
-                const reqShape = findTemplate(bp.templateId).slots[sIdx];
-                const sh = COMPONENT_SHAPES.find(c => c.id === reqShape);
-                const sys = s ? findSystem(s.system) : null;
-                return `<span style="color:${sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#51657a'};">${sh ? sh.symbol : '·'}</span>`;
-            }).join(' ');
-            const ready = canAssembleBlueprint(f, bp);
-            const statusLine = magFull
-                ? 'Wall Magazine full'
-                : (ready ? `Ready (+${FACTORY_CONFIG.roundsPerAssembly} rounds)` : 'Missing shaped components');
-            return `
-                <div class="bp-saved-card">
-                    <div class="bp-saved-head">
-                        <span class="bp-saved-title">#${idx + 1} ${escapeHtml(bp.name)} · <span style="font-size:0.95rem;">${glyphs}</span></span>
-                        <span class="bp-saved-stock" data-live-bp-stock="${bp.id}">Stock: ${bp.stock || 0}</span>
-                    </div>
-                    <div class="shop-desc">
-                        DMG +${st.totals.damage.toFixed(1)} · RATE +${st.totals.rate.toFixed(1)} · PRC +${st.totals.pierce.toFixed(1)} · AREA +${st.totals.area.toFixed(1)} · CTRL +${st.totals.control.toFixed(1)}
-                    </div>
-                    <div class="shop-stat" data-live-bp-craft="${bp.id}">${statusLine}</div>
-                    <div class="bp-saved-actions">
-                        <button type="button" class="bp-mini-btn" data-bp-assemble="${bp.id}" ${!ready || magFull ? 'disabled' : ''}>Assemble +${FACTORY_CONFIG.roundsPerAssembly}</button>
-                        <button type="button" class="bp-mini-btn" data-bp-up="${bp.id}" ${idx === 0 ? 'disabled' : ''}>▲ Priority</button>
-                        <button type="button" class="bp-mini-btn" data-bp-down="${bp.id}" ${idx === f.blueprints.length - 1 ? 'disabled' : ''}>▼ Priority</button>
-                        <button type="button" class="bp-mini-btn" data-bp-edit="${bp.id}">Edit</button>
-                        <button type="button" class="bp-mini-btn danger" data-bp-del="${bp.id}">Delete</button>
-                    </div>
-                </div>
+        if (placed && placed.qty > 0) {
+            classes.push('is-filled');
+            const sys = findSystem(placed.systemId);
+            const color = sys ? sys.color : '#00f0ff';
+            const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
+            styleStr = `--cell-color:${color};`;
+            if (ghost) {
+                const matchOk = placed.systemId === ghost.systemId
+                    && placed.stageId === ghost.stageId
+                    && placed.qty >= ghost.qty;
+                classes.push(matchOk ? 'is-ghost-match' : 'is-ghost-mismatch');
+            }
+            innerHtml = `
+                <span class="craft-cell-icon">${materialStageSvg(placed.stageId, iconColor)}</span>
+                <span class="craft-cell-qty">${formatCompactCount(placed.qty)}</span>
             `;
-        }).join('');
+        } else if (ghost) {
+            classes.push('is-has-ghost');
+            const gSys = findSystem(ghost.systemId);
+            const color = gSys ? gSys.color : '#00f0ff';
+            const iconColor = gSys && gSys.id === 'black' ? '#d8b4fe' : color;
+            styleStr = `--ghost-color:${hexToRgba(color, 0.55)};`;
+            innerHtml = `
+                <span class="craft-cell-ghost-icon">${materialStageSvg(ghost.stageId, iconColor)}</span>
+                <span class="craft-cell-qty">${formatCompactCount(ghost.qty)}</span>
+            `;
+        }
+
+        cellsHtml.push(`
+            <div class="${classes.join(' ')}" data-craft-cell="${i}" ${styleStr ? `style="${styleStr}"` : ''}>
+                ${innerHtml}
+            </div>
+        `);
+    }
+
+    const match = matchCraftingWorkbench(f, activeCraftMachineId);
+    const matchLabel = match
+        ? `Ready to Produce: ${match.machine.name} Tier ${match.blueprint.targetTier}`
+        : 'Place components to match any Machine Blueprint (or Paste Ghost).';
+
+    const selectorHtml = FACTORY_MACHINES.map((m) => {
+        const tier = f.machines?.[m.id] || 1;
+        const active = m.id === activeCraftMachineId;
+        return `
+            <button type="button" class="bp-machine-btn ${active ? 'active' : ''}" data-bp-select-machine="${m.id}">
+                ${machineIconSvg(m.id)}
+                <span class="bp-machine-btn-name">${m.name}</span>
+                <span class="bp-machine-btn-tier">T${tier}</span>
+            </button>
+        `;
+    }).join('');
+
+    const selMachine = findMachine(activeCraftMachineId) || FACTORY_MACHINES[0];
+    const selTier = f.machines?.[selMachine.id] || 1;
+    const bp = getMachineBlueprint(selMachine.id, selTier);
+    const curMult = machineSpeedMultiplier(bp.currentTier);
+    const nextMult = machineSpeedMultiplier(bp.targetTier);
+    const curCycle = machineCycleTime(f, selMachine);
+
+    const previewCellsHtml = [];
+    for (let r = 0; r < bp.rows; r++) {
+        for (let c = 0; c < bp.cols; c++) {
+            const cell = bp.grid[r][c];
+            if (!cell) {
+                previewCellsHtml.push('<div class="bp-preview-cell"></div>');
+            } else {
+                const sys = findSystem(cell.systemId);
+                const color = sys ? sys.color : '#00f0ff';
+                const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
+                const label = `${sys ? sys.metalName : ''} ${stageLabel(cell.stageId)} ×${cell.qty}`;
+                previewCellsHtml.push(`
+                    <div class="bp-preview-cell is-filled" style="--cell-color:${color};" title="${label}">
+                        ${materialStageSvg(cell.stageId, iconColor)}
+                    </div>
+                `);
+            }
+        }
+    }
+
+    const ingredientsHtml = bp.ingredients.map((ing) => {
+        const sys = findSystem(ing.systemId);
+        const color = sys ? sys.color : '#00f0ff';
+        const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
+        const have = countOwnedAndPlacedForItem(f, ing.systemId, ing.stageId);
+        const enough = have >= ing.qty;
+        return `
+            <span class="bp-ing-item ${enough ? 'is-enough' : 'is-short'}">
+                ${materialStageSvg(ing.stageId, iconColor)}
+                <span>${sys ? sys.colorName : ''} ${stageLabel(ing.stageId)}</span>
+                <strong>${formatCompactCount(have)} / ${formatCompactCount(ing.qty)}</strong>
+            </span>
+        `;
+    }).join('');
 
     els.factoryBody.innerHTML = `
-        <div class="bp-layout">
-            <div class="bp-panel">
-                <h3 class="towers-section-title">${factoryDraft.editingId ? 'EDIT BLUEPRINT' : 'BLUEPRINT DESIGNER'}</h3>
-                <div class="bp-template-tabs">${tplButtonsHtml}</div>
-                <div class="bp-palette">${paletteHtml}</div>
-                <div class="bp-slots-grid">${slotsHtml}</div>
-                <div class="bp-name-row">
-                    <input id="bp-name-input" class="bp-name-input" type="text" maxlength="24" placeholder="${tpl.name} Round" value="${escapeHtml(factoryDraft.name)}">
-                    <button id="btn-bp-save" type="button" class="tower-action-btn factory-mini-btn" ${preview.filledCount === 0 || !canAddNew ? 'disabled' : ''}>
-                        ${factoryDraft.editingId ? 'Update Blueprint' : (canAddNew ? 'Save Blueprint' : `Max ${maxBps} Reached`)}
+        <div class="craft-upper-split">
+            <section class="craft-workbench-panel" aria-label="8 by 6 Crafting Workbench">
+                <div class="craft-panel-head">
+                    <h3 class="towers-section-title">WORKBENCH (8×6)</h3>
+                    <div class="craft-panel-actions">
+                        <button type="button" id="btn-craft-clear-ghost" class="tower-action-btn factory-mini-btn" ${hasAnyGhost ? '' : 'disabled'}>Clear Ghost</button>
+                        <button type="button" id="btn-craft-clear-grid" class="tower-action-btn factory-mini-btn" ${hasAnyPlaced ? '' : 'disabled'}>Return All</button>
+                    </div>
+                </div>
+                <div class="craft-grid-8x6">
+                    ${cellsHtml.join('')}
+                </div>
+                <div class="craft-produce-bar">
+                    <span class="craft-match-label ${match ? 'is-ready' : ''}">${matchLabel}</span>
+                    <button type="button" id="btn-craft-produce" class="craft-produce-btn" ${match ? '' : 'disabled'}>
+                        ${match ? `Produce ${match.machine.name} T${match.blueprint.targetTier}` : 'Produce'}
                     </button>
-                    ${factoryDraft.editingId ? `<button id="btn-bp-cancel" type="button" class="bp-mini-btn">New</button>` : ''}
                 </div>
-                <div class="bp-preview-stats">
-                    <div class="bp-stat-box"><label>DAMAGE</label><span>+${preview.totals.damage.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>RATE</label><span>+${preview.totals.rate.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>PIERCE</label><span>+${preview.totals.pierce.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>AREA</label><span>+${preview.totals.area.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>CONTROL</label><span>+${preview.totals.control.toFixed(1)}</span></div>
-                    <div class="bp-stat-box"><label>PARTS LOAD</label><span>${preview.costPerProjectile}</span></div>
-                </div>
-                <div class="guide-stat-chips">
-                    <span class="guide-stat-chip">Scaling: count^${FACTORY_CONFIG.diminishingExponent}</span>
-                    <span class="guide-stat-chip">Yields ${FACTORY_CONFIG.roundsPerAssembly} rounds / assembly</span>
-                    ${sigChips}
-                </div>
-            </div>
+            </section>
 
-            <div class="bp-panel">
-                <div class="towers-section-header">
-                    <h3 class="towers-section-title">MAGAZINE PRIORITY QUEUE (${f.blueprints.length} / ${maxBps})</h3>
-                    <span class="shop-lvl">Manual Assembly</span>
+            <section class="craft-blueprints-panel" aria-label="Machine Blueprints">
+                <div class="craft-panel-head">
+                    <h3 class="towers-section-title">MACHINE BLUEPRINTS (12)</h3>
+                    <span class="bp-detail-meta">Select machine to preview &amp; paste ghost</span>
                 </div>
-                <div class="bp-saved-list">${savedHtml}</div>
-            </div>
+                <div class="bp-machine-selector">
+                    ${selectorHtml}
+                </div>
+                <div class="bp-detail-card">
+                    <div class="bp-detail-head">
+                        <div>
+                            <div class="machine-name">${bp.machine.name} · Tier ${bp.currentTier} → Tier ${bp.targetTier}</div>
+                            <div class="bp-detail-meta">${bp.cols}×${bp.rows} Grid · Speed ${curMult.toFixed(2)}× → ${nextMult.toFixed(2)}× · Now ${curCycle.toFixed(2)}s</div>
+                        </div>
+                        <button type="button" id="btn-bp-paste-ghost" class="tower-action-btn factory-mini-btn">Paste Ghost</button>
+                    </div>
+                    <div class="bp-preview-wrap">
+                        <div class="bp-preview-grid" style="grid-template-columns: repeat(${bp.cols}, 24px);">
+                            ${previewCellsHtml.join('')}
+                        </div>
+                    </div>
+                    <div class="bp-ingredients-list">
+                        ${ingredientsHtml}
+                    </div>
+                </div>
+            </section>
         </div>
+        ${renderInventoryDockHtml(f)}
     `;
 
-    const nameInput = els.factoryBody.querySelector('#bp-name-input');
-    if (nameInput) {
-        nameInput.addEventListener('input', () => {
-            factoryDraft.name = nameInput.value;
-        });
-    }
+    const newUpperScroll = els.factoryBody.querySelector('.craft-upper-split');
+    if (newUpperScroll) newUpperScroll.scrollTop = prevUpperScroll;
+    const newWbScroll = els.factoryBody.querySelector('.workbench-slots-grid');
+    if (newWbScroll) newWbScroll.scrollTop = prevWbScroll;
 
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-tpl]')) {
-        btn.addEventListener('click', () => {
-            const newId = btn.dataset.bpTpl;
-            const nextTpl = findTemplate(newId);
-            if (nextTpl.minFactoryTier > meta.factory.tier) return;
-            factoryDraft.templateId = nextTpl.id;
-            const old = factoryDraft.slots.slice();
-            factoryDraft.slots = nextTpl.slots.map((_, idx) => old[idx] || null);
+    bindInventoryDockControls();
+
+    const clearGhostBtn = els.factoryBody.querySelector('#btn-craft-clear-ghost');
+    if (clearGhostBtn) {
+        clearGhostBtn.addEventListener('click', () => {
+            clearCraftGhost(meta.factory);
+            clearWorkbenchFeedback();
+            saveMeta();
             renderFactory();
         });
     }
 
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-palette]')) {
-        btn.addEventListener('click', () => {
-            const val = btn.dataset.bpPalette;
-            factoryDraft.selectedSystem = val === 'clear' ? null : val;
+    const clearGridBtn = els.factoryBody.querySelector('#btn-craft-clear-grid');
+    if (clearGridBtn) {
+        clearGridBtn.addEventListener('click', () => {
+            if (clearCraftingGridToInventory(meta.factory)) {
+                showWorkbenchFeedback('Returned Workbench items to Inventory.');
+                saveMeta();
+                renderFactory();
+            }
+        });
+    }
+
+    const produceBtn = els.factoryBody.querySelector('#btn-craft-produce');
+    if (produceBtn) {
+        produceBtn.addEventListener('click', () => {
+            const res = produceFromCraftingWorkbench(meta.factory, activeCraftMachineId);
+            if (!res.ok) {
+                showWorkbenchFeedback(res.reason || 'Components do not match a blueprint', true);
+                return;
+            }
+            activeCraftMachineId = res.machineId;
+            showWorkbenchFeedback(`Produced ${res.machine.name} Tier ${res.newTier}!`);
+            saveMeta();
             renderFactory();
         });
     }
 
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-slot]')) {
-        btn.addEventListener('click', () => {
-            const idx = Number(btn.dataset.bpSlot);
-            if (!Number.isFinite(idx)) return;
-            factoryDraft.slots[idx] = factoryDraft.selectedSystem;
+    const pasteBtn = els.factoryBody.querySelector('#btn-bp-paste-ghost');
+    if (pasteBtn) {
+        pasteBtn.addEventListener('click', () => {
+            const pasted = pasteBlueprintGhost(meta.factory, activeCraftMachineId);
+            if (pasted) {
+                showWorkbenchFeedback(`Pasted ${pasted.machine.name} T${pasted.targetTier} ghost. Click ghost cells to pull from Inventory.`);
+                saveMeta();
+                renderFactory();
+            }
+        });
+    }
+
+    for (const mBtn of els.factoryBody.querySelectorAll('[data-bp-select-machine]')) {
+        mBtn.addEventListener('click', () => {
+            activeCraftMachineId = mBtn.dataset.bpSelectMachine;
             renderFactory();
         });
     }
 
-    const saveBtn = els.factoryBody.querySelector('#btn-bp-save');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', () => {
-            const activeTpl = findTemplate(factoryDraft.templateId);
-            const cleanSlots = activeTpl.slots.map((shapeId, idx) => (
-                factoryDraft.slots[idx] ? { shape: shapeId, system: factoryDraft.slots[idx] } : null
-            ));
-            if (cleanSlots.every(s => !s)) return;
-            const cleanName = (factoryDraft.name || '').trim().slice(0, 24)
-                || `${activeTpl.name} #${meta.factory.nextBpSeq}`;
+    for (const cellEl of els.factoryBody.querySelectorAll('[data-craft-cell]')) {
+        const cIdx = Number(cellEl.dataset.craftCell);
 
-            if (factoryDraft.editingId) {
-                const existing = meta.factory.blueprints.find(b => b.id === factoryDraft.editingId);
-                if (existing) {
-                    existing.name = cleanName;
-                    existing.templateId = activeTpl.id;
-                    existing.slots = cleanSlots;
+        cellEl.addEventListener('pointerenter', () => showCraftCellTooltip(cIdx, cellEl));
+        cellEl.addEventListener('pointerleave', () => {
+            if (workbenchState.hoveredCraftCell === cIdx) hideWorkbenchTooltip();
+        });
+
+        cellEl.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const placed = meta.factory?.craftGrid?.[cIdx];
+            if (placed && placed.qty > 0) {
+                handleReturnCraftCellToInventory(cIdx, Infinity);
+            }
+        });
+
+        cellEl.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            const placed = meta.factory?.craftGrid?.[cIdx];
+            if (placed && placed.qty > 0) {
+                workbenchState.drag = {
+                    sourceType: 'craft',
+                    slotIndex: null,
+                    craftIndex: cIdx,
+                    systemId: placed.systemId,
+                    stageId: placed.stageId,
+                    stackQty: placed.qty,
+                    heldQty: placed.qty,
+                    bubbleId: 'all',
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    active: false,
+                    ghostEl: null,
+                    bubblesEl: null,
+                    hoverMachineId: null,
+                    hoverSlotIdx: null,
+                    hoverCraftIdx: null,
+                    hoverInventoryDock: false
+                };
+            }
+        });
+
+        cellEl.addEventListener('click', () => {
+            const placed = meta.factory?.craftGrid?.[cIdx];
+            if (placed && placed.qty > 0) return;
+
+            const selIdx = workbenchState.selectedSlot;
+            if (Number.isInteger(selIdx)) {
+                const slot = meta.factory?.workbenchSlots?.[selIdx];
+                if (slot && slot.qty > 0) {
+                    const ghost = meta.factory?.craftGhost?.[cIdx];
+                    const qtyToPlace = ghost && ghost.systemId === slot.systemId && ghost.stageId === slot.stageId
+                        ? Math.min(slot.qty, ghost.qty)
+                        : 1;
+                    handleDropInventoryToCraftCell(selIdx, cIdx, qtyToPlace);
+                    return;
                 }
-                factoryDraft.editingId = null;
-            } else {
-                if (meta.factory.blueprints.length >= maxBlueprintCount(meta.factory.tier)) return;
-                meta.factory.blueprints.push({
-                    id: `bp_${meta.factory.nextBpSeq++}`,
-                    name: cleanName,
-                    templateId: activeTpl.id,
-                    slots: cleanSlots,
-                    stock: 0
-                });
             }
-            factoryDraft.name = '';
-            saveMeta();
-            renderFactory();
-        });
-    }
 
-    const cancelBtn = els.factoryBody.querySelector('#btn-bp-cancel');
-    if (cancelBtn) {
-        cancelBtn.addEventListener('click', () => {
-            resetFactoryDraft();
-            renderFactory();
-        });
-    }
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-assemble]')) {
-        btn.addEventListener('click', () => {
-            const res = assembleBlueprintManual(meta.factory, btn.dataset.bpAssemble);
-            if (res.ok) {
-                saveMeta();
-                updateHUD();
-                renderFactory();
+            if (meta.factory?.craftGhost?.[cIdx]) {
+                const res = pullGhostCellFromInventory(meta.factory, cIdx);
+                if (!res.ok) {
+                    showWorkbenchFeedback(res.reason || 'Missing component in Inventory', true);
+                } else {
+                    clearWorkbenchFeedback();
+                    saveMeta();
+                    renderFactory();
+                }
             }
         });
     }
 
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-up]')) {
-        btn.addEventListener('click', () => {
-            const idx = meta.factory.blueprints.findIndex(b => b.id === btn.dataset.bpUp);
-            if (idx > 0) {
-                const tmp = meta.factory.blueprints[idx - 1];
-                meta.factory.blueprints[idx - 1] = meta.factory.blueprints[idx];
-                meta.factory.blueprints[idx] = tmp;
-                saveMeta();
-                renderFactory();
-            }
-        });
-    }
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-down]')) {
-        btn.addEventListener('click', () => {
-            const idx = meta.factory.blueprints.findIndex(b => b.id === btn.dataset.bpDown);
-            if (idx >= 0 && idx < meta.factory.blueprints.length - 1) {
-                const tmp = meta.factory.blueprints[idx + 1];
-                meta.factory.blueprints[idx + 1] = meta.factory.blueprints[idx];
-                meta.factory.blueprints[idx] = tmp;
-                saveMeta();
-                renderFactory();
-            }
-        });
-    }
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-edit]')) {
-        btn.addEventListener('click', () => {
-            const bp = meta.factory.blueprints.find(b => b.id === btn.dataset.bpEdit);
-            if (!bp) return;
-            factoryDraft.editingId = bp.id;
-            factoryDraft.templateId = bp.templateId;
-            factoryDraft.name = bp.name;
-            factoryDraft.slots = bp.slots.map(s => (s ? s.system : null));
-            renderFactory();
-        });
-    }
-
-    for (const btn of els.factoryBody.querySelectorAll('[data-bp-del]')) {
-        btn.addEventListener('click', () => {
-            meta.factory.blueprints = meta.factory.blueprints.filter(b => b.id !== btn.dataset.bpDel);
-            if (factoryDraft.editingId === btn.dataset.bpDel) {
-                resetFactoryDraft();
-            }
-            saveMeta();
-            refreshCores();
-            updateHUD();
-            renderFactory();
-        });
-    }
+    applyWorkbenchSelectionHighlights();
 }
 
 function renderFactoryComponentsTab() {
@@ -3866,10 +4168,10 @@ function renderFactory() {
     }
     if (!els.factoryBody) return;
 
-    if (activeFactoryTab === 'blueprints') {
+    if (activeFactoryTab === 'workbench') {
         hideWorkbenchTooltip();
         cleanupWorkbenchDrag();
-        renderFactoryBlueprintsTab();
+        renderFactoryWorkbenchTab();
     } else if (activeFactoryTab === 'components') {
         hideWorkbenchTooltip();
         cleanupWorkbenchDrag();
@@ -3889,6 +4191,7 @@ function openFactory() {
 
 function closeFactory() {
     if (state !== STATE.FACTORY) return;
+    closeMachineInfo();
     hideWorkbenchTooltip();
     cleanupWorkbenchDrag();
     state = STATE.MENU;
@@ -4033,7 +4336,7 @@ function renderInfoGuide() {
         {
             icon: '⬡', color: '#ff9f43', tag: 'PRODUCTION',
             name: '50-Planet Galaxy Mine & Manual 12-Machine Forge',
-            desc: 'Unlock up to 50 planets sequentially outward from your Mothership to reveal resource veins and ferry uncapped ore back to your Workbench. Select items on the Workbench and drag them into any of the 12 machines to process by hand, cancel active jobs anytime to recover items, and assemble finished blueprints for the Wall Magazine.'
+            desc: 'Unlock up to 50 planets sequentially outward from your Mothership to reveal resource veins and ferry uncapped ore back to your Inventory. Drag items from your Inventory into any of the 12 machines to process by hand, cancel active jobs anytime to recover items, or arrange ores and shaped components on the 8×6 Workbench to craft higher-tier machines using Blueprints.'
         },
         {
             icon: '⌨', color: '#4dd2ff', tag: 'CONTROLS',
@@ -4132,18 +4435,6 @@ function updateHUD() {
 
     els.killsText.textContent = kills;
     if (els.coresText) els.coresText.textContent = `◈ ${meta.cores.toLocaleString()}`;
-    if (els.ammoText) {
-        const totalStock = totalMagazineStock(meta.factory);
-        if (totalStock > 0) {
-            const nextBp = meta.factory.blueprints.find(bp => (bp.stock || 0) > 0);
-            const bpLabel = nextBp ? nextBp.name.slice(0, 12).toUpperCase() : 'LOADED';
-            els.ammoText.textContent = `${bpLabel} · ${totalStock}`;
-            els.ammoText.classList.add('is-loaded');
-        } else {
-            els.ammoText.textContent = `BASIC · T${FACTORY_CONFIG.homeStarTier}`;
-            els.ammoText.classList.remove('is-loaded');
-        }
-    }
 }
 
 function showOverlay(el) {
@@ -4179,20 +4470,22 @@ function update(dt) {
         }
         if (state === STATE.FACTORY || state === STATE.MINE) {
             factoryUiClock += dt;
-            const dockSig = state === STATE.FACTORY && activeFactoryTab === 'machines'
+            const hasInvDock = state === STATE.FACTORY && (activeFactoryTab === 'machines' || activeFactoryTab === 'workbench');
+            const dockSig = hasInvDock
                 ? (els.factoryBody?.querySelector('.workbench-dock')?.dataset.wbSig || '')
                 : '';
-            const liveSig = state === STATE.FACTORY && activeFactoryTab === 'machines'
+            const liveSig = hasInvDock
                 ? workbenchSlotsSignature(meta.factory)
                 : '';
-            const needsFullRefresh = state === STATE.FACTORY
-                && activeFactoryTab === 'machines'
+            const inventoryLayoutChanged = hasInvDock
                 && !workbenchState.drag
-                && (sim.jobCompleted || (sim.changed && dockSig !== liveSig));
-            if (needsFullRefresh) {
+                && sim.changed
+                && dockSig !== liveSig;
+            if (inventoryLayoutChanged) {
                 factoryUiClock = 0;
-                renderFactory();
-            } else if (factoryUiClock >= 0.12) {
+                refreshInventoryDock();
+                updateFactoryLiveUI();
+            } else if (factoryUiClock >= 0.1) {
                 factoryUiClock = 0;
                 if (state === STATE.FACTORY) updateFactoryLiveUI();
                 if (state === STATE.MINE) updateMineLiveUI();
@@ -5669,8 +5962,6 @@ els.btnTowers.addEventListener('click', openTowers);
 els.btnTowersBack.addEventListener('click', closeTowers);
 if (els.btnFactory) els.btnFactory.addEventListener('click', openFactory);
 if (els.btnFactoryBack) els.btnFactoryBack.addEventListener('click', closeFactory);
-if (els.btnFactoryTierUp) els.btnFactoryTierUp.addEventListener('click', upgradeFactoryTier);
-if (els.btnFactoryMagUp) els.btnFactoryMagUp.addEventListener('click', upgradeFactoryMagazine);
 for (const tabBtn of els.factoryTabs) {
     tabBtn.addEventListener('click', () => {
         activeFactoryTab = tabBtn.dataset.factoryTab || 'machines';
@@ -5863,6 +6154,13 @@ els.btnInfoOk.addEventListener('click', closeUpgradeInfo);
 els.infoOverlay.addEventListener('click', (e) => {
     if (e.target === els.infoOverlay) closeUpgradeInfo();
 });
+if (els.btnMachineInfoClose) els.btnMachineInfoClose.addEventListener('click', closeMachineInfo);
+if (els.btnMachineInfoOk) els.btnMachineInfoOk.addEventListener('click', closeMachineInfo);
+if (els.machineInfoOverlay) {
+    els.machineInfoOverlay.addEventListener('click', (e) => {
+        if (e.target === els.machineInfoOverlay) closeMachineInfo();
+    });
+}
 
 for (const btn of els.buyModeBtns) {
     btn.addEventListener('click', () => {
@@ -5876,6 +6174,13 @@ window.addEventListener('keydown', (e) => {
     const key = e.key.toLowerCase();
     const typingInInput = document.activeElement && document.activeElement.tagName === 'INPUT';
     if (key === 'escape' || (key === 'p' && !typingInInput)) {
+        if (els.machineInfoOverlay && !els.machineInfoOverlay.classList.contains('hidden')) {
+            if (key === 'escape') {
+                e.preventDefault();
+                closeMachineInfo();
+            }
+            return;
+        }
         if (els.infoOverlay && !els.infoOverlay.classList.contains('hidden')) {
             if (key === 'escape') {
                 e.preventDefault();

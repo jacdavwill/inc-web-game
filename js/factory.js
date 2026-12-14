@@ -9,6 +9,9 @@ export const FACTORY_CONFIG = {
     homeStarTier: 1,
     baseMagazineCap: 40,
     baseWorkbenchSlots: 20,
+    craftCols: 8,
+    craftRows: 6,
+    craftCells: 48,
     roundsPerAssembly: 6,
     planetBufferMin: 40,
     planetBufferCargoMult: 8
@@ -251,7 +254,10 @@ export const MATERIAL_STAGES = [
     { id: 'rod', label: 'Rods' },
     { id: 'blank', label: 'Blanks' },
     { id: 'edge', label: 'Edges' },
-    { id: 'core', label: 'Cores' }
+    { id: 'core', label: 'Cores' },
+    { id: 'triangle', label: 'Triangle ▲' },
+    { id: 'square', label: 'Square ■' },
+    { id: 'hexagon', label: 'Hexagon ⬡' }
 ];
 
 export const COMPONENT_SHAPES = [
@@ -290,6 +296,7 @@ export const FACTORY_MACHINES = [
         group: 'Refining',
         stage: 'Machine 1',
         recipe: '2 Raw Ore → 2 Crushed Ore',
+        simpleDesc: 'Crushes raw ore',
         desc: 'Pulverizes mined stellar ore into uniform crushed metal.',
         baseTime: 0.95,
         baseCost: 48,
@@ -303,6 +310,7 @@ export const FACTORY_MACHINES = [
         group: 'Refining',
         stage: 'Machine 2',
         recipe: '2 Crushed Ore → 1 Ingot',
+        simpleDesc: 'Smelts into ingots',
         desc: 'Smelts crushed metal into refined glowing ingots.',
         baseTime: 1.05,
         baseCost: 60,
@@ -316,6 +324,7 @@ export const FACTORY_MACHINES = [
         group: 'Refining',
         stage: 'Machine 3',
         recipe: '2 Ingots → 1 Pure Alloy',
+        simpleDesc: 'Refines pure alloy',
         desc: 'Purifies ingots into high-density plasma alloy.',
         baseTime: 1.25,
         baseCost: 75,
@@ -330,6 +339,7 @@ export const FACTORY_MACHINES = [
         group: 'Forming',
         stage: 'Machine 4',
         recipe: '1 Ingot → 2 Metal Sheets',
+        simpleDesc: 'Rolls thin sheets',
         desc: 'Rolls solid ingots through plasma rollers into thin sheets.',
         baseTime: 1.05,
         baseCost: 64,
@@ -343,6 +353,7 @@ export const FACTORY_MACHINES = [
         group: 'Forming',
         stage: 'Machine 5',
         recipe: '2 Metal Sheets → 1 Dense Plate',
+        simpleDesc: 'Presses dense plates',
         desc: 'Presses layered metal sheets into reinforced dense plates.',
         baseTime: 1.2,
         baseCost: 78,
@@ -356,6 +367,7 @@ export const FACTORY_MACHINES = [
         group: 'Forming',
         stage: 'Machine 6',
         recipe: '1 Ingot → 2 Conductive Rods',
+        simpleDesc: 'Extrudes metal rods',
         desc: 'Extrudes ingots into conductive framing rods and struts.',
         baseTime: 1.05,
         baseCost: 68,
@@ -370,6 +382,7 @@ export const FACTORY_MACHINES = [
         group: 'Cutting & Edges',
         stage: 'Machine 7',
         recipe: '1 Dense Plate → 2 Cut Blanks',
+        simpleDesc: 'Cuts metal blanks',
         desc: 'Slices dense plates into precision geometric blanks.',
         baseTime: 1.15,
         baseCost: 85,
@@ -383,6 +396,7 @@ export const FACTORY_MACHINES = [
         group: 'Cutting & Edges',
         stage: 'Machine 8',
         recipe: '1 Cut Blank + 1 Rod → 2 Edges',
+        simpleDesc: 'Shapes metal edges',
         desc: 'Bevels blanks and bonds rods into energized geometric edges.',
         baseTime: 1.25,
         baseCost: 92,
@@ -396,6 +410,7 @@ export const FACTORY_MACHINES = [
         group: 'Cutting & Edges',
         stage: 'Machine 9',
         recipe: '1 Pure Alloy → 2 Frame Cores',
+        simpleDesc: 'Stamps frame cores',
         desc: 'Stamps pure alloy into miniature containment cores.',
         baseTime: 1.2,
         baseCost: 88,
@@ -410,6 +425,7 @@ export const FACTORY_MACHINES = [
         group: 'Shapes & Welding',
         stage: 'Machine 10',
         recipe: '2 Edges + 1 Frame Core → 1 Triangle ▲',
+        simpleDesc: 'Forges ▲ Triangles',
         desc: 'Assembles sharp piercing Triangle projectile components.',
         baseTime: 1.35,
         baseCost: 105,
@@ -423,6 +439,7 @@ export const FACTORY_MACHINES = [
         group: 'Shapes & Welding',
         stage: 'Machine 11',
         recipe: '2 Dense Plates + 2 Edges → 1 Square ■',
+        simpleDesc: 'Presses ■ Squares',
         desc: 'Locks dense plates and edges into stabilized Square components.',
         baseTime: 1.5,
         baseCost: 115,
@@ -436,6 +453,7 @@ export const FACTORY_MACHINES = [
         group: 'Shapes & Welding',
         stage: 'Machine 12',
         recipe: '2 Edges + 1 Core + 1 Alloy → 1 Hexagon ⬡',
+        simpleDesc: 'Welds ⬡ Hexagons',
         desc: 'Plasma-welds edges, alloy, and core into area Hexagon modules.',
         baseTime: 1.65,
         baseCost: 130,
@@ -445,44 +463,183 @@ export const FACTORY_MACHINES = [
     }
 ];
 
-export const FACTORY_TEMPLATES = [
+// Role legend for Machine Blueprints (up to 8x6 grid).
+// Lowercase codes use primary metal; uppercase T/S/H or accent-marked stages scale up with machine tier.
+const BLUEPRINT_ROLE_MAP = {
+    o: { stageId: 'raw', accent: false },
+    u: { stageId: 'crushed', accent: false },
+    i: { stageId: 'ingot', accent: false },
+    a: { stageId: 'alloy', accent: true },
+    s: { stageId: 'sheet', accent: false },
+    p: { stageId: 'plate', accent: false },
+    r: { stageId: 'rod', accent: false },
+    b: { stageId: 'blank', accent: false },
+    e: { stageId: 'edge', accent: false },
+    c: { stageId: 'core', accent: true },
+    T: { stageId: 'triangle', accent: true },
+    S: { stageId: 'square', accent: true },
+    H: { stageId: 'hexagon', accent: true }
+};
+
+// Machine Blueprints for all 12 Forge machines, scaling in size (3x2 up to 8x6) and metal tier.
+export const MACHINE_BLUEPRINTS = [
     {
-        id: 'triad',
-        name: 'Triad Core',
-        minFactoryTier: 1,
-        slots: ['triangle', 'square', 'hexagon']
+        machineId: 'crusher',
+        cols: 3,
+        rows: 2,
+        baseMetalOffset: 0,
+        accentOffset: 0,
+        pattern: [
+            'i.i',
+            'ouo'
+        ]
     },
     {
-        id: 'lance',
-        name: 'Tri-Lance',
-        minFactoryTier: 1,
-        slots: ['triangle', 'triangle', 'triangle']
+        machineId: 'smelter',
+        cols: 3,
+        rows: 3,
+        baseMetalOffset: 0,
+        accentOffset: 0,
+        pattern: [
+            'i.i',
+            'uru',
+            'sss'
+        ]
     },
     {
-        id: 'quad',
-        name: 'Quad Matrix',
-        minFactoryTier: 2,
-        slots: ['triangle', 'triangle', 'square', 'hexagon']
+        machineId: 'refiner',
+        cols: 4,
+        rows: 3,
+        baseMetalOffset: 0,
+        accentOffset: 0,
+        pattern: [
+            '.ii.',
+            'raar',
+            'p..p'
+        ]
     },
     {
-        id: 'hex6',
-        name: 'Hex Reactor',
-        minFactoryTier: 3,
-        slots: ['triangle', 'triangle', 'square', 'square', 'hexagon', 'hexagon']
+        machineId: 'roller',
+        cols: 4,
+        rows: 3,
+        baseMetalOffset: 0,
+        accentOffset: 1,
+        pattern: [
+            'irri',
+            'saas',
+            'irri'
+        ]
     },
     {
-        id: 'octo8',
-        name: 'Bastion Array',
-        minFactoryTier: 4,
-        slots: ['triangle', 'triangle', 'triangle', 'square', 'square', 'hexagon', 'hexagon', 'hexagon']
+        machineId: 'presser',
+        cols: 4,
+        rows: 4,
+        baseMetalOffset: 0,
+        accentOffset: 1,
+        pattern: [
+            '.pp.',
+            'raar',
+            'pssp',
+            '.pp.'
+        ]
     },
     {
-        id: 'apex9',
-        name: 'Apex Prism',
-        minFactoryTier: 5,
-        slots: ['triangle', 'triangle', 'triangle', 'square', 'square', 'square', 'hexagon', 'hexagon', 'hexagon']
+        machineId: 'extruder',
+        cols: 5,
+        rows: 3,
+        baseMetalOffset: 1,
+        accentOffset: 0,
+        pattern: [
+            'p.i.p',
+            'srrrs',
+            'p.i.p'
+        ]
+    },
+    {
+        machineId: 'cutter',
+        cols: 5,
+        rows: 4,
+        baseMetalOffset: 1,
+        accentOffset: 0,
+        pattern: [
+            '.bTb.',
+            'p.r.p',
+            'bbabb',
+            '.p.p.'
+        ]
+    },
+    {
+        machineId: 'edger',
+        cols: 6,
+        rows: 4,
+        baseMetalOffset: 1,
+        accentOffset: 1,
+        pattern: [
+            '.e..e.',
+            'bTaaTb',
+            'r.pp.r',
+            '.e..e.'
+        ]
+    },
+    {
+        machineId: 'stamper',
+        cols: 6,
+        rows: 4,
+        baseMetalOffset: 1,
+        accentOffset: 1,
+        pattern: [
+            '.pSSp.',
+            'ac..ca',
+            'pr..rp',
+            '.pSSp.'
+        ]
+    },
+    {
+        machineId: 'triBuilder',
+        cols: 6,
+        rows: 5,
+        baseMetalOffset: 2,
+        accentOffset: 0,
+        pattern: [
+            '..TT..',
+            '.e..e.',
+            'b.cc.b',
+            'p.TT.p',
+            '.e..e.'
+        ]
+    },
+    {
+        machineId: 'sqBuilder',
+        cols: 7,
+        rows: 5,
+        baseMetalOffset: 2,
+        accentOffset: 1,
+        pattern: [
+            '.pSSSp.',
+            'e.c.c.e',
+            'T.a.a.T',
+            'e.c.c.e',
+            '.pSSSp.'
+        ]
+    },
+    {
+        machineId: 'hexWelder',
+        cols: 8,
+        rows: 6,
+        baseMetalOffset: 2,
+        accentOffset: 1,
+        pattern: [
+            '..eHHe..',
+            '.T.cc.T.',
+            'p.aSSa.p',
+            'p.aSSa.p',
+            '.T.cc.T.',
+            '..eHHe..'
+        ]
     }
 ];
+
+export const FACTORY_TEMPLATES = [];
 
 export function findSystem(id) {
     return STAR_SYSTEMS.find(s => s.id === id) || null;
@@ -506,6 +663,77 @@ export function findTemplate(id) {
 
 export function findMachine(id) {
     return FACTORY_MACHINES.find(m => m.id === id) || null;
+}
+
+export function findMachineBlueprintDef(machineId) {
+    return MACHINE_BLUEPRINTS.find(b => b.machineId === machineId) || MACHINE_BLUEPRINTS[0];
+}
+
+export function getMachineBlueprint(machineId, currentTier = 1) {
+    const bpDef = findMachineBlueprintDef(machineId);
+    const machine = findMachine(bpDef.machineId);
+    const curTier = Math.max(1, Math.floor(currentTier || 1));
+    const targetTier = curTier + 1;
+    const rawMetalRank = (targetTier - 2) + (bpDef.baseMetalOffset || 0);
+    const maxMetalIdx = STAR_SYSTEMS.length - 1;
+    const primaryIdx = Math.min(maxMetalIdx, Math.max(0, rawMetalRank));
+    const accentIdx = Math.min(maxMetalIdx, primaryIdx + (bpDef.accentOffset || 0));
+    const qtyPerCell = 1 + Math.max(0, rawMetalRank - maxMetalIdx);
+
+    const primarySys = STAR_SYSTEMS[primaryIdx];
+    const accentSys = STAR_SYSTEMS[accentIdx];
+    const cells = [];
+    const grid = [];
+    const totalsMap = new Map();
+
+    for (let r = 0; r < bpDef.rows; r++) {
+        const rowStr = bpDef.pattern[r] || '';
+        const rowArr = [];
+        for (let c = 0; c < bpDef.cols; c++) {
+            const ch = rowStr[c] || '.';
+            const role = BLUEPRINT_ROLE_MAP[ch];
+            if (!role) {
+                rowArr.push(null);
+                continue;
+            }
+            const sys = role.accent ? accentSys : primarySys;
+            const entry = {
+                r,
+                c,
+                systemId: sys.id,
+                stageId: role.stageId,
+                qty: qtyPerCell
+            };
+            rowArr.push(entry);
+            cells.push(entry);
+            const k = `${sys.id}:${role.stageId}`;
+            const agg = totalsMap.get(k) || { systemId: sys.id, stageId: role.stageId, qty: 0 };
+            agg.qty += qtyPerCell;
+            totalsMap.set(k, agg);
+        }
+        grid.push(rowArr);
+    }
+
+    return {
+        machineId: bpDef.machineId,
+        machine,
+        currentTier: curTier,
+        targetTier,
+        cols: bpDef.cols,
+        rows: bpDef.rows,
+        primarySystem: primarySys,
+        accentSystem: accentSys,
+        qtyPerCell,
+        cells,
+        grid,
+        ingredients: Array.from(totalsMap.values())
+    };
+}
+
+export function blueprintCenteredOffset(bp) {
+    const dr = Math.max(0, Math.floor((FACTORY_CONFIG.craftRows - bp.rows) / 2));
+    const dc = Math.max(0, Math.floor((FACTORY_CONFIG.craftCols - bp.cols) / 2));
+    return { dr, dc };
 }
 
 export function componentKey(shapeId, systemId) {
@@ -797,7 +1025,7 @@ export function defaultFactoryState() {
         planets[pDef.id] = defaultPlanetState(pDef);
     }
 
-    // Starter ore & intermediate metal stocks for Red family in the 20-slot Workbench.
+    // Starter ore, intermediate metal stocks, and starter components in the 20-slot Inventory.
     const starterEntries = [
         ['red', 'raw', 16],
         ['red', 'crushed', 6],
@@ -808,7 +1036,10 @@ export function defaultFactoryState() {
         ['red', 'rod', 6],
         ['red', 'blank', 4],
         ['red', 'edge', 6],
-        ['red', 'core', 4]
+        ['red', 'core', 4],
+        ['red', 'triangle', 3],
+        ['red', 'square', 2],
+        ['red', 'hexagon', 2]
     ];
     const workbenchSlots = Array(FACTORY_CONFIG.baseWorkbenchSlots).fill(null);
     starterEntries.forEach(([systemId, stageId, qty], idx) => {
@@ -827,17 +1058,15 @@ export function defaultFactoryState() {
     const components = {};
     for (const sys of STAR_SYSTEMS) {
         for (const sh of COMPONENT_SHAPES) {
-            components[componentKey(sh.id, sys.id)] = 0;
+            components[componentKey(sh.id, sys.id)] = materials[sh.id]?.[sys.id] || 0;
         }
     }
-    components.red_triangle = 3;
-    components.red_square = 2;
-    components.red_hexagon = 2;
 
     return {
         tier: 1,
         magLevel: 0,
         wbSlotLevel: 0,
+        inventoryHasComponents: true,
         systems,
         ores,
         planets,
@@ -845,6 +1074,9 @@ export function defaultFactoryState() {
         rawRemainders,
         workbenchSlots,
         workbenchOverflow: [],
+        craftGrid: Array(FACTORY_CONFIG.craftCells).fill(null),
+        craftGhost: Array(FACTORY_CONFIG.craftCells).fill(null),
+        ghostMachineId: null,
         machines,
         jobs,
         components,
@@ -1005,46 +1237,59 @@ export function sanitizeFactoryState(saved) {
         }
     }
 
-    for (const key of Object.keys(fresh.components)) {
-        const v = saved.components && saved.components[key];
-        if (Number.isFinite(v)) {
-            fresh.components[key] = Math.max(0, Math.floor(v));
+    if (Array.isArray(saved.craftGrid)) {
+        for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
+            const cell = saved.craftGrid[i];
+            if (cell && typeof cell === 'object'
+                && findSystem(cell.systemId)
+                && MATERIAL_STAGES.some(st => st.id === cell.stageId)
+                && Number.isFinite(cell.qty) && Math.floor(cell.qty) > 0) {
+                fresh.craftGrid[i] = {
+                    systemId: cell.systemId,
+                    stageId: cell.stageId,
+                    qty: Math.floor(cell.qty)
+                };
+            }
         }
     }
 
-    if (Array.isArray(saved.blueprints)) {
-        const maxBps = maxBlueprintCount(fresh.tier);
-        fresh.blueprints = saved.blueprints
-            .filter(bp => bp && typeof bp === 'object' && Array.isArray(bp.slots))
-            .slice(0, maxBps)
-            .map((bp, idx) => {
-                const tpl = findTemplate(bp.templateId);
-                const cleanSlots = tpl.slots.map((reqShape, sIdx) => {
-                    const slot = bp.slots[sIdx];
-                    if (slot && typeof slot === 'object' && findSystem(slot.system)) {
-                        return { shape: reqShape, system: slot.system };
-                    }
-                    return null;
-                });
-                return {
-                    id: typeof bp.id === 'string' ? bp.id : `bp_${idx + 1}`,
-                    name: typeof bp.name === 'string' && bp.name.trim() ? bp.name.trim().slice(0, 24) : `${tpl.name} #${idx + 1}`,
-                    templateId: tpl.id,
-                    slots: cleanSlots,
-                    stock: Number.isFinite(bp.stock) ? Math.max(0, Math.floor(bp.stock)) : 0
+    if (Array.isArray(saved.craftGhost)) {
+        for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
+            const g = saved.craftGhost[i];
+            if (g && typeof g === 'object'
+                && findSystem(g.systemId)
+                && MATERIAL_STAGES.some(st => st.id === g.stageId)
+                && Number.isFinite(g.qty) && Math.floor(g.qty) > 0) {
+                fresh.craftGhost[i] = {
+                    systemId: g.systemId,
+                    stageId: g.stageId,
+                    qty: Math.floor(g.qty)
                 };
-            });
+            }
+        }
     }
+    if (typeof saved.ghostMachineId === 'string' && findMachine(saved.ghostMachineId)) {
+        fresh.ghostMachineId = saved.ghostMachineId;
+    }
+
+    if (!saved.inventoryHasComponents && saved.components && typeof saved.components === 'object') {
+        for (const sys of STAR_SYSTEMS) {
+            for (const sh of COMPONENT_SHAPES) {
+                const k = componentKey(sh.id, sys.id);
+                const v = saved.components[k];
+                if (Number.isFinite(v) && Math.floor(v) > 0) {
+                    addMaterialToWorkbench(fresh, sys.id, sh.id, Math.floor(v));
+                }
+            }
+        }
+    }
+    syncWorkbenchTotals(fresh);
 
     return fresh;
 }
 
-export function totalMagazineStock(factory) {
-    let total = 0;
-    for (const bp of factory.blueprints) {
-        total += Math.max(0, bp.stock || 0);
-    }
-    return total;
+export function totalMagazineStock() {
+    return 0;
 }
 
 export function totalMothershipOre(factory) {
@@ -1169,6 +1414,12 @@ export function syncWorkbenchTotals(factory) {
             if (factory.materials[entry.stageId]) {
                 factory.materials[entry.stageId][entry.systemId] = (factory.materials[entry.stageId][entry.systemId] || 0) + entry.qty;
             }
+        }
+    }
+    if (!factory.components) factory.components = {};
+    for (const sys of STAR_SYSTEMS) {
+        for (const sh of COMPONENT_SHAPES) {
+            factory.components[componentKey(sh.id, sys.id)] = factory.materials[sh.id]?.[sys.id] || 0;
         }
     }
 }
@@ -1377,32 +1628,278 @@ export function cancelMachineJob(factory, machineId) {
     return true;
 }
 
-export function assembleBlueprintManual(factory, bpId) {
-    if (!factory || !Array.isArray(factory.blueprints)) {
-        return { ok: false, reason: 'No blueprints' };
+// ---------- 8x6 Crafting Workbench & Machine Blueprints ----------
+export function ensureCraftGrid(factory) {
+    if (!Array.isArray(factory.craftGrid) || factory.craftGrid.length !== FACTORY_CONFIG.craftCells) {
+        const prev = Array.isArray(factory.craftGrid) ? factory.craftGrid : [];
+        factory.craftGrid = Array.from({ length: FACTORY_CONFIG.craftCells }, (_, i) => prev[i] || null);
     }
-    const bp = factory.blueprints.find(b => b.id === bpId);
-    if (!bp) return { ok: false, reason: 'Blueprint not found' };
+    if (!Array.isArray(factory.craftGhost) || factory.craftGhost.length !== FACTORY_CONFIG.craftCells) {
+        const prevG = Array.isArray(factory.craftGhost) ? factory.craftGhost : [];
+        factory.craftGhost = Array.from({ length: FACTORY_CONFIG.craftCells }, (_, i) => prevG[i] || null);
+    }
+}
 
-    const magCap = maxMagazineCapacity(factory);
-    const currentTotal = totalMagazineStock(factory);
-    if (currentTotal >= magCap) {
-        return { ok: false, reason: 'Wall Magazine is full' };
+export function pasteBlueprintGhost(factory, machineId) {
+    if (!factory) return null;
+    ensureCraftGrid(factory);
+    const tier = factory.machines?.[machineId] || 1;
+    const bp = getMachineBlueprint(machineId, tier);
+    const { dr, dc } = blueprintCenteredOffset(bp);
+    factory.craftGhost = Array(FACTORY_CONFIG.craftCells).fill(null);
+    for (const cell of bp.cells) {
+        const idx = (cell.r + dr) * FACTORY_CONFIG.craftCols + (cell.c + dc);
+        factory.craftGhost[idx] = {
+            systemId: cell.systemId,
+            stageId: cell.stageId,
+            qty: cell.qty
+        };
     }
-    if (!canAssembleBlueprint(factory, bp)) {
-        return { ok: false, reason: 'Missing required components' };
+    factory.ghostMachineId = bp.machineId;
+    return bp;
+}
+
+export function clearCraftGhost(factory) {
+    if (!factory) return;
+    factory.craftGhost = Array(FACTORY_CONFIG.craftCells).fill(null);
+    factory.ghostMachineId = null;
+}
+
+export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1) {
+    if (!factory || !Array.isArray(factory.workbenchSlots)) {
+        return { ok: false, reason: 'Invalid inventory' };
+    }
+    ensureCraftGrid(factory);
+    if (gridIdx < 0 || gridIdx >= FACTORY_CONFIG.craftCells) {
+        return { ok: false, reason: 'Invalid workbench cell' };
+    }
+    const src = factory.workbenchSlots[invIdx];
+    if (!src || src.qty <= 0) {
+        return { ok: false, reason: 'Empty inventory slot' };
+    }
+    const take = Math.max(1, Math.min(src.qty, Math.floor(qty)));
+    const existing = factory.craftGrid[gridIdx];
+
+    if (existing && (existing.systemId !== src.systemId || existing.stageId !== src.stageId)) {
+        addMaterialToWorkbench(factory, existing.systemId, existing.stageId, existing.qty);
+        factory.craftGrid[gridIdx] = null;
     }
 
-    for (const s of bp.slots) {
-        if (!s || !s.shape || !s.system) continue;
-        const k = componentKey(s.shape, s.system);
-        factory.components[k] = Math.max(0, (factory.components[k] || 0) - 1);
+    const sysId = src.systemId;
+    const stageId = src.stageId;
+    src.qty -= take;
+    if (src.qty <= 0) {
+        factory.workbenchSlots[invIdx] = null;
     }
 
-    const room = Math.max(0, magCap - currentTotal);
-    const added = Math.min(room, FACTORY_CONFIG.roundsPerAssembly);
-    bp.stock = (bp.stock || 0) + added;
-    return { ok: true, added };
+    if (factory.craftGrid[gridIdx]) {
+        factory.craftGrid[gridIdx].qty += take;
+    } else {
+        factory.craftGrid[gridIdx] = { systemId: sysId, stageId, qty: take };
+    }
+
+    flushWorkbenchOverflow(factory);
+    syncWorkbenchTotals(factory);
+    return { ok: true, placed: take };
+}
+
+export function moveCraftingGridItem(factory, fromGridIdx, toGridIdx, qty = Infinity) {
+    if (!factory) return { ok: false };
+    ensureCraftGrid(factory);
+    if (fromGridIdx < 0 || fromGridIdx >= FACTORY_CONFIG.craftCells
+        || toGridIdx < 0 || toGridIdx >= FACTORY_CONFIG.craftCells
+        || fromGridIdx === toGridIdx) {
+        return { ok: false, noop: true };
+    }
+    const src = factory.craftGrid[fromGridIdx];
+    if (!src || src.qty <= 0) return { ok: false };
+    const take = qty === Infinity ? src.qty : Math.max(1, Math.min(src.qty, Math.floor(qty)));
+    const dst = factory.craftGrid[toGridIdx];
+
+    if (!dst) {
+        factory.craftGrid[toGridIdx] = { systemId: src.systemId, stageId: src.stageId, qty: take };
+        src.qty -= take;
+        if (src.qty <= 0) factory.craftGrid[fromGridIdx] = null;
+        return { ok: true, action: 'moved' };
+    }
+    if (dst.systemId === src.systemId && dst.stageId === src.stageId) {
+        dst.qty += take;
+        src.qty -= take;
+        if (src.qty <= 0) factory.craftGrid[fromGridIdx] = null;
+        return { ok: true, action: 'merged' };
+    }
+    if (take === src.qty) {
+        factory.craftGrid[toGridIdx] = src;
+        factory.craftGrid[fromGridIdx] = dst;
+        return { ok: true, action: 'swapped' };
+    }
+    return { ok: false, reason: 'Drop split item onto an empty or matching cell' };
+}
+
+export function removeCraftingGridItem(factory, gridIdx, qty = Infinity) {
+    if (!factory) return { ok: false };
+    ensureCraftGrid(factory);
+    const cell = factory.craftGrid[gridIdx];
+    if (!cell || cell.qty <= 0) return { ok: false };
+    const take = qty === Infinity ? cell.qty : Math.max(1, Math.min(cell.qty, Math.floor(qty)));
+    addMaterialToWorkbench(factory, cell.systemId, cell.stageId, take);
+    cell.qty -= take;
+    if (cell.qty <= 0) {
+        factory.craftGrid[gridIdx] = null;
+    }
+    syncWorkbenchTotals(factory);
+    return { ok: true, returned: take };
+}
+
+export function clearCraftingGridToInventory(factory) {
+    if (!factory) return false;
+    ensureCraftGrid(factory);
+    let movedAny = false;
+    for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
+        const cell = factory.craftGrid[i];
+        if (cell && cell.qty > 0) {
+            addMaterialToWorkbench(factory, cell.systemId, cell.stageId, cell.qty);
+            factory.craftGrid[i] = null;
+            movedAny = true;
+        }
+    }
+    if (movedAny) syncWorkbenchTotals(factory);
+    return movedAny;
+}
+
+export function pullGhostCellFromInventory(factory, gridIdx) {
+    if (!factory) return { ok: false, reason: 'Invalid workbench' };
+    ensureCraftGrid(factory);
+    const ghost = factory.craftGhost[gridIdx];
+    if (!ghost) return { ok: false, reason: 'No ghost in this cell' };
+    const cur = factory.craftGrid[gridIdx];
+    if (cur && (cur.systemId !== ghost.systemId || cur.stageId !== ghost.stageId)) {
+        return { ok: false, reason: 'Cell holds a different component' };
+    }
+    const haveInCell = cur ? cur.qty : 0;
+    const needed = ghost.qty - haveInCell;
+    if (needed <= 0) return { ok: false, reason: 'Cell already satisfied' };
+
+    const invIdx = factory.workbenchSlots.findIndex(
+        s => s && s.systemId === ghost.systemId && s.stageId === ghost.stageId && s.qty > 0
+    );
+    if (invIdx < 0) {
+        const sys = findSystem(ghost.systemId);
+        const st = MATERIAL_STAGES.find(m => m.id === ghost.stageId);
+        return { ok: false, reason: `Need ${sys ? sys.metalName : ''} ${st ? st.label : ghost.stageId} in Inventory` };
+    }
+    return placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, needed);
+}
+
+export function matchCraftingWorkbench(factory, preferredMachineId = null) {
+    if (!factory) return null;
+    ensureCraftGrid(factory);
+    const cols = FACTORY_CONFIG.craftCols;
+    const rows = FACTORY_CONFIG.craftRows;
+
+    let minR = rows;
+    let maxR = -1;
+    let minC = cols;
+    let maxC = -1;
+    let nonEmptyCount = 0;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const cell = factory.craftGrid[r * cols + c];
+            if (cell && cell.qty > 0) {
+                nonEmptyCount += 1;
+                if (r < minR) minR = r;
+                if (r > maxR) maxR = r;
+                if (c < minC) minC = c;
+                if (c > maxC) maxC = c;
+            }
+        }
+    }
+    if (nonEmptyCount === 0) return null;
+
+    const machinesOrdered = [];
+    if (preferredMachineId) {
+        const pref = findMachine(preferredMachineId);
+        if (pref) machinesOrdered.push(pref);
+    }
+    for (const m of FACTORY_MACHINES) {
+        if (m.id !== preferredMachineId) machinesOrdered.push(m);
+    }
+
+    for (const m of machinesOrdered) {
+        const curTier = factory.machines?.[m.id] || 1;
+        const bp = getMachineBlueprint(m.id, curTier);
+        if (nonEmptyCount !== bp.cells.length) continue;
+
+        const spanR = maxR - minR + 1;
+        const spanC = maxC - minC + 1;
+        if (spanR > bp.rows || spanC > bp.cols) continue;
+
+        const drMin = Math.max(0, maxR - bp.rows + 1);
+        const drMax = Math.min(rows - bp.rows, minR);
+        const dcMin = Math.max(0, maxC - bp.cols + 1);
+        const dcMax = Math.min(cols - bp.cols, minC);
+
+        for (let dr = drMin; dr <= drMax; dr++) {
+            for (let dc = dcMin; dc <= dcMax; dc++) {
+                let matched = true;
+                for (let r = 0; r < bp.rows && matched; r++) {
+                    for (let c = 0; c < bp.cols; c++) {
+                        const req = bp.grid[r][c];
+                        const placed = factory.craftGrid[(r + dr) * cols + (c + dc)];
+                        if (!req) {
+                            if (placed && placed.qty > 0) {
+                                matched = false;
+                                break;
+                            }
+                        } else if (!placed || placed.systemId !== req.systemId || placed.stageId !== req.stageId || placed.qty < req.qty) {
+                            matched = false;
+                            break;
+                        }
+                    }
+                }
+                if (matched) {
+                    return {
+                        machineId: m.id,
+                        machine: m,
+                        blueprint: bp,
+                        offset: { dr, dc }
+                    };
+                }
+            }
+        }
+    }
+    return null;
+}
+
+export function produceFromCraftingWorkbench(factory, preferredMachineId = null) {
+    const match = matchCraftingWorkbench(factory, preferredMachineId);
+    if (!match) {
+        return { ok: false, reason: 'Placed components do not match any machine blueprint' };
+    }
+    const cols = FACTORY_CONFIG.craftCols;
+    const { blueprint, offset } = match;
+    for (const req of blueprint.cells) {
+        const idx = (req.r + offset.dr) * cols + (req.c + offset.dc);
+        const cell = factory.craftGrid[idx];
+        if (cell) {
+            cell.qty -= req.qty;
+            if (cell.qty <= 0) {
+                factory.craftGrid[idx] = null;
+            }
+        }
+    }
+    if (!factory.machines) factory.machines = {};
+    const newTier = (factory.machines[match.machineId] || 1) + 1;
+    factory.machines[match.machineId] = newTier;
+    clearCraftGhost(factory);
+    syncWorkbenchTotals(factory);
+    return {
+        ok: true,
+        machineId: match.machineId,
+        machine: match.machine,
+        newTier
+    };
 }
 
 function consumeLoadedBatchAndProduce(factory, machine, job) {
@@ -1411,8 +1908,7 @@ function consumeLoadedBatchAndProduce(factory, machine, job) {
         job.loaded[mat] = Math.max(0, (job.loaded[mat] || 0) - req);
     }
     if (machine.outputShape) {
-        const k = componentKey(machine.outputShape, sysId);
-        factory.components[k] = (factory.components[k] || 0) + 1;
+        addMaterialToWorkbench(factory, sysId, machine.outputShape, 1);
     } else if (machine.outputs) {
         for (const [outMat, gain] of Object.entries(machine.outputs)) {
             addMaterialToWorkbench(factory, sysId, outMat, gain);
@@ -1551,19 +2047,6 @@ export function stepFactorySimulation(factory, dt) {
     return { changed, jobProgressed, jobCompleted };
 }
 
-export function consumeNextFactoryShot(factory) {
-    if (!factory || !Array.isArray(factory.blueprints)) return null;
-    for (const bp of factory.blueprints) {
-        if ((bp.stock || 0) > 0) {
-            const computed = computeBlueprintStats(bp.slots);
-            if (computed.filledCount > 0) {
-                bp.stock -= 1;
-                return {
-                    blueprint: bp,
-                    computed
-                };
-            }
-        }
-    }
+export function consumeNextFactoryShot() {
     return null;
 }

@@ -34,8 +34,6 @@
             <span id="cores-text" class="hud-value cores-value">◈ 0</span>
             <span class="hud-label kills-label">KILLS</span>
             <span id="kills-text" class="hud-value">0</span>
-            <span class="hud-label ammo-label">MAGAZINE</span>
-            <span id="ammo-text" class="hud-value ammo-value">BASIC</span>
         </div>
     </div>
 
@@ -396,10 +394,6 @@
                 <button id="btn-factory-back" class="back-btn" aria-label="Back to main menu">←</button>
                 <h2 class="neon-title small">PLASMA FORGE</h2>
                 <div class="factory-header-meta">
-                    <div class="shop-cores factory-mag-badge" title="Loaded Blueprint Rounds / Capacity">
-                        <span class="mag-glyph">⬡</span>
-                        <span id="factory-mag-text">0 / 40</span>
-                    </div>
                     <div class="shop-cores" title="Cores">
                         <span class="core-glyph">◈</span>
                         <span id="factory-cores">0</span>
@@ -410,18 +404,16 @@
             <div class="factory-toolbar">
                 <div class="info-subnav" role="tablist" aria-label="Forge sections">
                     <button type="button" class="info-subtab active" data-factory-tab="machines">Machines (12)</button>
-                    <button type="button" class="info-subtab" data-factory-tab="blueprints">Blueprints</button>
+                    <button type="button" class="info-subtab" data-factory-tab="workbench">Workbench</button>
                     <button type="button" class="info-subtab" data-factory-tab="components">Components (18)</button>
                 </div>
                 <div class="factory-tier-bar">
-                    <span id="factory-tier-label" class="factory-tier-pill">FORGE T1 · HOME TIER 1</span>
-                    <button id="btn-factory-tier-up" type="button" class="tower-action-btn factory-mini-btn">Upgrade Forge</button>
-                    <button id="btn-factory-mag-up" type="button" class="tower-action-btn factory-mini-btn">+Mag Cap</button>
+                    <span id="factory-tier-label" class="factory-tier-pill">12 MACHINES · TIER 12 TOTAL</span>
                 </div>
             </div>
 
             <div id="factory-body" class="factory-scroll"></div>
-            <p class="shop-foot">Hover any Workbench slot for details. Drag a stack over the 1 / 10% / 50% / All bubbles to split, then drop into another slot or compatible machine.</p>
+            <p class="shop-foot">Drag items from your Inventory into Machines to process, or open the Workbench to craft higher-tier machines using Blueprints.</p>
         </div>
     </div>
 
@@ -498,6 +490,29 @@
             </div>
             <div class="wave-actions">
                 <button id="btn-info-ok" type="button" class="neon-btn">Got It</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Machine info & recipes modal -->
+    <div id="machine-info-overlay" class="overlay info-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="machine-info-title">
+        <div class="panel info-panel machine-info-panel">
+            <button id="btn-machine-info-close" class="info-close-btn" type="button" aria-label="Close machine info">✕</button>
+            <div class="machine-info-head">
+                <div id="machine-info-icon" class="machine-info-icon"></div>
+                <div class="machine-info-titles">
+                    <span id="machine-info-stage" class="machine-info-stage"></span>
+                    <h3 id="machine-info-title" class="neon-title small">MACHINE</h3>
+                    <span id="machine-info-speed" class="machine-info-speed"></span>
+                </div>
+            </div>
+            <p id="machine-info-desc" class="desc machine-info-desc"></p>
+            <div class="machine-recipes-block">
+                <div class="machine-recipes-heading">SUPPORTED RECIPES</div>
+                <div id="machine-info-recipes" class="machine-recipe-list"></div>
+            </div>
+            <div class="wave-actions">
+                <button id="btn-machine-info-ok" type="button" class="neon-btn">Got It</button>
             </div>
         </div>
     </div>
