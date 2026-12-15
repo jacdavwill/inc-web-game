@@ -502,7 +502,7 @@ body.in-menu #btn-pause {
         radial-gradient(ellipse 90% 60% at 50% 112%, rgba(0, 240, 255, 0.13), transparent 62%),
         repeating-linear-gradient(0deg, rgba(0, 240, 255, 0.028) 0 1px, transparent 1px 64px),
         repeating-linear-gradient(90deg, rgba(0, 240, 255, 0.028) 0 1px, transparent 1px 64px),
-        rgba(3, 6, 12, 0.94);
+        #03060c;
     backdrop-filter: none;
 }
 

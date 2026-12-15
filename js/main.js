@@ -6397,7 +6397,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.5';
+    const version = 'v2.2.6';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
