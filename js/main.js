@@ -59,6 +59,37 @@ import {
     stepFactorySimulation
 } from './factory.js';
 
+// Denomination suffixes: M million, B billion, T trillion, then single letters
+// (skipping b/m/t to avoid clashing with the larger suffixes).
+const NUMBER_SUFFIXES = ['', '', 'M', 'B', 'T', 'a', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'n', 'o', 'p', 'q', 'r', 's', 'u', 'v', 'w', 'x', 'y', 'z'];
+
+// Formats any displayed number: values under one million use grouped digits
+// (e.g. 12,345), larger values use a compact denomination (e.g. 1.234 M).
+function formatNumber(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    const sign = n < 0 ? '-' : '';
+    const abs = Math.abs(n);
+    if (abs < 999999.5) {
+        return sign + Math.round(abs).toLocaleString();
+    }
+    let tier = Math.floor(Math.log10(abs) / 3);
+    let scaled = abs / Math.pow(1000, tier);
+    // Rounding can push the mantissa to 1000; promote to the next suffix.
+    if (scaled >= 999.9995) {
+        tier += 1;
+        scaled = 1;
+    }
+    tier = Math.min(tier, NUMBER_SUFFIXES.length - 1);
+    let mantissa = scaled.toFixed(3).replace(/\.?0+$/, '');
+    if (!mantissa) mantissa = '0';
+    return `${sign}${mantissa} ${NUMBER_SUFFIXES[tier]}`;
+}
+
+function formatCompactCount(n) {
+    return formatNumber(n);
+}
+
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
@@ -412,12 +443,12 @@ const META_UPGRADES = [
         stepCost: 2,
         costGrowth: 1.13,
         blurb: 'Boosts max wall integrity (unlimited, diminishing returns)',
-        stat: (lvl) => `Wall HP: ${Math.round(START_WALL_HP * metaWallMult(lvl)).toLocaleString()} (+${((metaWallMult(lvl) - 1) * 100).toFixed(1)}%)`,
+        stat: (lvl) => `Wall HP: ${formatNumber(START_WALL_HP * metaWallMult(lvl))} (+${((metaWallMult(lvl) - 1) * 100).toFixed(1)}%)`,
         details: 'Reinforces the neon containment barrier so your wall starts every run with higher maximum integrity. Unlimited levels with diminishing returns.',
         increment: (lvl) => {
             const cur = Math.round(START_WALL_HP * metaWallMult(lvl));
             const next = Math.round(START_WALL_HP * metaWallMult(lvl + 1));
-            return `+${(next - cur).toLocaleString()} max HP next level (diminishing)`;
+            return `+${formatNumber(next - cur)} max HP next level (diminishing)`;
         }
     },
     {
@@ -868,12 +899,12 @@ function bulkPurchaseInfo(upgrade, mode) {
 }
 
 function refreshCores() {
-    if (els.menuCores) els.menuCores.textContent = meta.cores.toLocaleString();
-    if (els.shopCores) els.shopCores.textContent = meta.cores.toLocaleString();
-    if (els.towersCores) els.towersCores.textContent = meta.cores.toLocaleString();
-    if (els.factoryCores) els.factoryCores.textContent = meta.cores.toLocaleString();
-    if (els.mineCores) els.mineCores.textContent = meta.cores.toLocaleString();
-    if (els.coresText) els.coresText.textContent = `◈ ${meta.cores.toLocaleString()}`;
+    if (els.menuCores) els.menuCores.textContent = formatNumber(meta.cores);
+    if (els.shopCores) els.shopCores.textContent = formatNumber(meta.cores);
+    if (els.towersCores) els.towersCores.textContent = formatNumber(meta.cores);
+    if (els.factoryCores) els.factoryCores.textContent = formatNumber(meta.cores);
+    if (els.mineCores) els.mineCores.textContent = formatNumber(meta.cores);
+    if (els.coresText) els.coresText.textContent = `◈ ${formatNumber(meta.cores)}`;
     refreshFactoryHeader();
     refreshMineHeader();
 }
@@ -924,13 +955,13 @@ function renderShop() {
         if (!info.affordable) card.classList.add('is-poor');
         if (disabled) card.classList.add('is-disabled');
 
-        const costLabel = `${info.count > 1 ? `+${info.count} · ` : ''}◈ ${info.cost.toLocaleString()}`;
+        const costLabel = `${info.count > 1 ? `+${info.count} · ` : ''}◈ ${formatNumber(info.cost)}`;
 
         card.innerHTML = `
             <span class="shop-card-top">
                 <span class="shop-icon">${upgrade.icon}</span>
                 <span class="shop-card-right">
-                    <span class="shop-lvl">LVL ${level.toLocaleString()}</span>
+                    <span class="shop-lvl">LVL ${formatNumber(level)}</span>
                     <button type="button" class="shop-info-btn" aria-label="Details for ${upgrade.name}" title="Upgrade info">i</button>
                 </span>
             </span>
@@ -944,7 +975,7 @@ function renderShop() {
                 <span class="shop-cost">${costLabel}</span>
             </span>
         `;
-        card.setAttribute('aria-label', `Buy ${info.count} level${info.count > 1 ? 's' : ''} of ${upgrade.name} for ${info.cost} cores`);
+        card.setAttribute('aria-label', `Buy ${info.count} level${info.count > 1 ? 's' : ''} of ${upgrade.name} for ${formatNumber(info.cost)} cores`);
         card.setAttribute('aria-disabled', String(disabled));
 
         const infoBtn = card.querySelector('.shop-info-btn');
@@ -973,9 +1004,9 @@ function openUpgradeInfo(upgrade) {
     els.infoTitle.textContent = upgrade.name.toUpperCase();
     els.infoDesc.textContent = upgrade.details;
     els.infoIncrement.textContent = typeof upgrade.increment === 'function' ? upgrade.increment(level) : upgrade.increment;
-    els.infoCurrent.textContent = `LVL ${level.toLocaleString()} — ${upgrade.stat(level)}`;
+    els.infoCurrent.textContent = `LVL ${formatNumber(level)} — ${upgrade.stat(level)}`;
     els.infoMax.textContent = 'Unlimited (Diminishing Returns)';
-    els.infoCapEffect.textContent = `At LVL ${milestone.toLocaleString()}: ${upgrade.stat(milestone)}`;
+    els.infoCapEffect.textContent = `At LVL ${formatNumber(milestone)}: ${upgrade.stat(milestone)}`;
     showOverlay(els.infoOverlay);
 }
 
@@ -1110,7 +1141,7 @@ function renderTowers() {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'tower-action-btn';
-            btn.textContent = `Unlock Tower · ◈ ${slotDef.unlockCost.toLocaleString()}`;
+            btn.textContent = `Unlock Tower · ◈ ${formatNumber(slotDef.unlockCost)}`;
             btn.disabled = meta.cores < slotDef.unlockCost;
             btn.addEventListener('click', () => unlockTowerSlot(slotDef));
             actionRow.appendChild(btn);
@@ -1130,7 +1161,7 @@ function renderTowers() {
                     lockBtn.innerHTML = `
                         <span class="tower-socket-icon" aria-hidden="true">🔒</span>
                         <span class="tower-socket-name">Slot 2 Locked</span>
-                        <span class="tower-socket-hint">Unlock · ◈ ${slotDef.secondSlotCost.toLocaleString()}</span>
+                        <span class="tower-socket-hint">Unlock · ◈ ${formatNumber(slotDef.secondSlotCost)}</span>
                     `;
                     lockBtn.addEventListener('click', () => unlockTowerSecondSlot(slotDef));
                     socketsRow.appendChild(lockBtn);
@@ -1233,7 +1264,7 @@ function renderTowers() {
         if (unlocked) card.classList.add('unlocked');
 
         const lvlText = unlocked
-            ? `LVL ${level.toLocaleString()}`
+            ? `LVL ${formatNumber(level)}`
             : 'LOCKED';
 
         const ownerHtml = eq
@@ -1263,11 +1294,11 @@ function renderTowers() {
         btn.className = 'tower-action-btn';
 
         if (!unlocked) {
-            btn.textContent = `Unlock Skill · ◈ ${skill.unlockCost.toLocaleString()}`;
+            btn.textContent = `Unlock Skill · ◈ ${formatNumber(skill.unlockCost)}`;
             btn.disabled = meta.cores < skill.unlockCost;
             btn.addEventListener('click', () => unlockTowerSkill(skill));
         } else {
-            btn.textContent = `Upgrade${info.count > 1 ? ` +${info.count}` : ''} · ◈ ${info.cost.toLocaleString()}`;
+            btn.textContent = `Upgrade${info.count > 1 ? ` +${info.count}` : ''} · ◈ ${formatNumber(info.cost)}`;
             btn.disabled = !info.affordable;
             btn.addEventListener('click', () => upgradeTowerSkill(skill));
         }
@@ -1394,10 +1425,10 @@ function openSkillInfo(skill) {
     els.infoDesc.textContent = skill.details;
     els.infoIncrement.textContent = skill.increment;
     els.infoCurrent.textContent = unlocked
-        ? `LVL ${lvl.toLocaleString()} — ${skill.stat(lvl)}`
+        ? `LVL ${formatNumber(lvl)} — ${skill.stat(lvl)}`
         : `Locked — Base: ${skill.stat(1)}`;
     els.infoMax.textContent = 'Unlimited (Diminishing Returns)';
-    els.infoCapEffect.textContent = `At LVL ${milestone.toLocaleString()}: ${skill.stat(milestone)}`;
+    els.infoCapEffect.textContent = `At LVL ${formatNumber(milestone)}: ${skill.stat(milestone)}`;
     showOverlay(els.infoOverlay);
 }
 
@@ -1612,7 +1643,7 @@ function collectCoreDrop(drop, showAtDrop = false) {
     floatingTexts.push({
         x: showAtDrop ? drop.x : origin.x + 22,
         y: showAtDrop ? drop.y - 8 : origin.y - 16 + rand(-10, 10),
-        text: `+${drop.value} ◈`,
+        text: `+${formatNumber(drop.value)} ◈`,
         life: 0.75,
         maxLife: 0.75
     });
@@ -1757,7 +1788,7 @@ function startNextWave(subText = '') {
     spawnIndex = 0;
     waveTimer = 0;
     waveClearTimer = 0;
-    showBanner(`WAVE ${wave}`, subText);
+    showBanner(`WAVE ${formatNumber(wave)}`, subText);
     updateHUD();
 }
 
@@ -1765,7 +1796,7 @@ function completeWave() {
     const clearedWave = wave;
     collectAllCoreDrops();
     const waveBonus = grantWaveCores();
-    startNextWave(`WAVE ${clearedWave} CLEARED · +${waveBonus} ◈ BONUS`);
+    startNextWave(`WAVE ${formatNumber(clearedWave)} CLEARED · +${formatNumber(waveBonus)} ◈ BONUS`);
 }
 
 function beginGame() {
@@ -1817,7 +1848,7 @@ function formatDuration(seconds) {
 
 function formatRate(val) {
     if (!Number.isFinite(val) || val <= 0) return '0.0';
-    if (val >= 1000) return Math.round(val).toLocaleString();
+    if (val >= 1000) return formatNumber(val);
     if (val >= 100) return val.toFixed(0);
     return val.toFixed(1);
 }
@@ -1895,7 +1926,7 @@ function renderDamagePie() {
                 <span class="damage-swatch" style="background:${entry.color}; box-shadow: 0 0 8px ${entry.color};"></span>
                 <span class="damage-source-name">${entry.name}</span>
             </span>
-            <span class="damage-source-val">${Math.round(entry.dmg).toLocaleString()} (${pct.toFixed(1)}%)</span>
+            <span class="damage-source-val">${formatNumber(entry.dmg)} (${pct.toFixed(1)}%)</span>
         `;
         els.damageLegend.appendChild(row);
     }
@@ -1910,11 +1941,11 @@ function endRound(endedFromPause = false) {
     if (endedFromPause) {
         els.gameoverTitle.textContent = 'ROUND ENDED';
         els.gameoverTitle.classList.remove('danger');
-        els.gameoverSub.textContent = `Defense concluded on wave ${wave}.`;
+        els.gameoverSub.textContent = `Defense concluded on wave ${formatNumber(wave)}.`;
     } else {
         els.gameoverTitle.textContent = 'WALL BREACHED';
         els.gameoverTitle.classList.add('danger');
-        els.gameoverSub.textContent = `The horde broke through on wave ${wave}.`;
+        els.gameoverSub.textContent = `The horde broke through on wave ${formatNumber(wave)}.`;
     }
 
     const minutes = runTime > 0 ? runTime / 60 : 0;
@@ -1923,14 +1954,14 @@ function endRound(endedFromPause = false) {
     const dps = runTime > 0 ? runDamage.total / runTime : 0;
 
     els.statTime.textContent = formatDuration(runTime);
-    els.statWaves.textContent = wave.toLocaleString();
-    els.statCores.textContent = `+${runCores.toLocaleString()}`;
-    els.statKills.textContent = kills.toLocaleString();
+    els.statWaves.textContent = formatNumber(wave);
+    els.statCores.textContent = `+${formatNumber(runCores)}`;
+    els.statKills.textContent = formatNumber(kills);
     els.statKpm.textContent = formatRate(kpm);
     els.statCpm.textContent = formatRate(cpm);
-    els.statTotalDmg.textContent = Math.round(runDamage.total).toLocaleString();
+    els.statTotalDmg.textContent = formatNumber(runDamage.total);
     els.statDps.textContent = formatRate(dps);
-    els.statPeakHit.textContent = Math.round(runDamage.peakHit).toLocaleString();
+    els.statPeakHit.textContent = formatNumber(runDamage.peakHit);
 
     renderDamagePie();
     showOverlay(els.gameover);
@@ -2357,7 +2388,7 @@ function updateMineLiveUI() {
     } else if (activeMineTab === 'ores') {
         for (const ore of ORE_TIERS) {
             const el = els.mineSidebarBody.querySelector(`[data-live-vault="${ore.id}"]`);
-            if (el) el.textContent = Math.floor(f.ores[ore.id] || 0).toLocaleString();
+            if (el) el.textContent = formatNumber(f.ores[ore.id] || 0);
         }
     }
 }
@@ -2418,7 +2449,7 @@ function renderMineSidebar() {
                 : `${pDef.distanceAU} AU · Uncharted resources${isNext ? ' · Next' : ''}`;
             const rightText = pState.unlocked
                 ? `M${pState.mineLv} · S${pState.speedLv} · C${pState.cargoLv}`
-                : (isNext ? `◈ ${pDef.unlockCost.toLocaleString()}` : `Req #${pDef.number - 1}`);
+                : (isNext ? `◈ ${formatNumber(pDef.unlockCost)}` : `Req #${pDef.number - 1}`);
             return `
                 <button type="button" class="planet-roster-row ${isSelected ? 'is-selected' : ''} ${pState.unlocked ? '' : 'is-locked'}" data-select-planet="${pDef.id}">
                     <span class="planet-roster-main">
@@ -2479,7 +2510,7 @@ function renderMineSidebar() {
                             <span class="planet-roster-sub">${sys ? sys.metalName : ore.family} · ×${ore.refineRatio} raw yield</span>
                         </div>
                     </div>
-                    <span class="ore-vault-stock" data-live-vault="${ore.id}">${stock.toLocaleString()}</span>
+                    <span class="ore-vault-stock" data-live-vault="${ore.id}">${formatNumber(stock)}</span>
                 </div>
             `;
         }).join('');
@@ -2502,8 +2533,8 @@ function renderMineSidebar() {
         const canUnlock = isNext && meta.cores >= pDef.unlockCost;
         const prevPlanet = findPlanet(`p${pDef.number - 1}`);
         const btnLabel = isNext
-            ? `Unlock Planet · ◈ ${pDef.unlockCost.toLocaleString()}`
-            : `Unlock #${pDef.number - 1} ${prevPlanet ? prevPlanet.name : ''} First (◈ ${pDef.unlockCost.toLocaleString()})`;
+            ? `Unlock Planet · ◈ ${formatNumber(pDef.unlockCost)}`
+            : `Unlock #${pDef.number - 1} ${prevPlanet ? prevPlanet.name : ''} First (◈ ${formatNumber(pDef.unlockCost)})`;
 
         els.mineSidebarBody.innerHTML = `
             <div class="planet-header-block">
@@ -2579,11 +2610,11 @@ function renderMineSidebar() {
         <div class="planet-upgrade-card">
             <div class="planet-upgrade-top">
                 <span class="planet-upgrade-title">${title}</span>
-                <span class="planet-upgrade-lv">Lv ${lv.toLocaleString()}</span>
+                <span class="planet-upgrade-lv">Lv ${formatNumber(lv)}</span>
             </div>
             <div class="planet-upgrade-stat">${desc}</div>
             <button type="button" class="tower-action-btn" data-planet-up="${statKey}" ${!bulk.affordable ? 'disabled' : ''}>
-                Upgrade +${bulk.count} · ◈ ${bulk.cost.toLocaleString()}
+                Upgrade +${bulk.count} · ◈ ${formatNumber(bulk.cost)}
             </button>
         </div>
     `;
@@ -2744,14 +2775,6 @@ function stageLabel(stageId) {
     return st ? st.label : stageId;
 }
 
-function formatCompactCount(n) {
-    const v = Math.floor(n || 0);
-    if (v >= 1000000000) return `${(v / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
-    if (v >= 1000000) return `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
-    if (v >= 10000) return `${(v / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-    return String(v);
-}
-
 function materialStageSvg(stageId, color) {
     const fill = hexToRgba(color, 0.26);
     const stroke = color;
@@ -2811,7 +2834,7 @@ function getWorkbenchHintText() {
         const sys = slot ? findSystem(slot.systemId) : null;
         if (slot && sys && slot.qty > 0) {
             return {
-                text: `${sys.metalName} · ${stageLabel(slot.stageId)} (${slot.qty.toLocaleString()})`,
+                text: `${sys.metalName} · ${stageLabel(slot.stageId)} (${formatNumber(slot.qty)})`,
                 cls: 'is-selected'
             };
         }
@@ -2888,7 +2911,7 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         <span class="wb-tooltip-icon">${materialStageSvg(slot.stageId, iconColor)}</span>
         <div class="wb-tooltip-body">
             <div class="wb-tooltip-title" style="color:${iconColor};">${titleText}</div>
-            <div class="wb-tooltip-meta">Count: ${slot.qty.toLocaleString()}</div>
+            <div class="wb-tooltip-meta">Count: ${formatNumber(slot.qty)}</div>
         </div>
     `;
     positionTooltipElement(tip, anchorEl);
@@ -2929,15 +2952,15 @@ function showCraftCellTooltip(cellIndex, anchorEl) {
     if (placed && ghost) {
         const gSys = findSystem(ghost.systemId);
         const matches = placed.systemId === ghost.systemId && placed.stageId === ghost.stageId && placed.qty >= ghost.qty;
-        metaLine = `Placed: ${placed.qty.toLocaleString()} · Need: ${ghost.qty.toLocaleString()}`;
+        metaLine = `Placed: ${formatNumber(placed.qty)} · Need: ${formatNumber(ghost.qty)}`;
         targetLine = matches
             ? 'Matches Blueprint Ghost · Right-click to return'
-            : `Ghost wants ${gSys ? gSys.metalName : ''} ${stageLabel(ghost.stageId)} ×${ghost.qty}`;
+            : `Ghost wants ${gSys ? gSys.metalName : ''} ${stageLabel(ghost.stageId)} ×${formatNumber(ghost.qty)}`;
     } else if (placed) {
-        metaLine = `Placed: ${placed.qty.toLocaleString()}`;
+        metaLine = `Placed: ${formatNumber(placed.qty)}`;
         targetLine = 'Drag to move/return · Click returns 1 · Right-click returns all';
     } else {
-        metaLine = `Blueprint Ghost · Need ${ghost.qty.toLocaleString()}`;
+        metaLine = `Blueprint Ghost · Need ${formatNumber(ghost.qty)}`;
         targetLine = 'Click cell to pull directly from Inventory';
     }
 
@@ -3550,12 +3573,12 @@ function buildInventorySlotsMarkup(f) {
         const tierBadge = info.tier
             ? `<span class="workbench-tier-badge" title="Tier ${info.tier}">T${info.tier}</span>`
             : '';
-        const aria = `${info.name} ${info.sub}, ${slot.qty}${info.tier ? `, tier ${info.tier}` : ''}`;
+        const aria = `${info.name} ${info.sub}, ${formatNumber(slot.qty)}${info.tier ? `, tier ${info.tier}` : ''}`;
         return `
             <button type="button" class="workbench-slot"
                 data-wb-slot="${idx}"
                 aria-label="${aria}"
-                title="${info.name} · ${info.sub}${info.tier ? ` · T${info.tier}` : ''} — ${slot.qty}"
+                title="${info.name} · ${info.sub}${info.tier ? ` · T${info.tier}` : ''} — ${formatNumber(slot.qty)}"
                 style="--wb-color:${info.color};--wb-glow:${info.glow};">
                 <span class="workbench-slot-tier">${tierBadge}</span>
                 <span class="workbench-slot-icon">${materialStageSvg(slot.stageId, info.iconColor)}</span>
@@ -3640,7 +3663,7 @@ function renderInventoryDockHtml(f) {
                         <option value="name" ${inventorySort === 'name' ? 'selected' : ''}>Name</option>
                     </select>
                     <button type="button" id="btn-wb-slots-up" class="tower-action-btn factory-mini-btn" ${!Number.isFinite(slotUpCost) || meta.cores < slotUpCost ? 'disabled' : ''}>
-                        +4 Slots · ◈ ${slotUpCost.toLocaleString()}
+                        +4 Slots · ◈ ${formatNumber(slotUpCost)}
                     </button>
                 </div>
             </div>
@@ -3760,7 +3783,7 @@ function refreshInventoryDock() {
     const slotUpCost = workbenchSlotUpgradeCost(f.wbSlotLevel || 0);
     const slotUpBtn = dock.querySelector('#btn-wb-slots-up');
     if (slotUpBtn) {
-        slotUpBtn.textContent = `+4 Slots · ◈ ${slotUpCost.toLocaleString()}`;
+        slotUpBtn.textContent = `+4 Slots · ◈ ${formatNumber(slotUpCost)}`;
         slotUpBtn.disabled = !Number.isFinite(slotUpCost) || meta.cores < slotUpCost;
     }
 
@@ -3826,7 +3849,7 @@ function updateFactoryLiveUI() {
             const tipCount = workbenchState.tooltipEl?.querySelector('.wb-tooltip-meta');
             const hovered = f.workbenchSlots?.[workbenchState.hoveredSlot];
             if (tipCount && hovered) {
-                tipCount.textContent = `Count: ${hovered.qty.toLocaleString()}`;
+                tipCount.textContent = `Count: ${formatNumber(hovered.qty)}`;
             }
         }
     }
@@ -3847,7 +3870,7 @@ function updateFactoryLiveUI() {
         for (const sh of COMPONENT_SHAPES) {
             const k = componentKey(sh.id, sys.id);
             const cEl = els.factoryBody.querySelector(`[data-live-comp="${k}"]`);
-            if (cEl) cEl.textContent = `Owned: ${(f.components[k] || 0).toLocaleString()}`;
+            if (cEl) cEl.textContent = `Owned: ${formatNumber(f.components[k] || 0)}`;
         }
     }
 }
@@ -4063,7 +4086,7 @@ function renderFactoryWorkbenchTab() {
                 const sys = findSystem(cell.systemId);
                 const color = sys ? sys.color : '#00f0ff';
                 const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
-                const label = `${sys ? sys.metalName : ''} ${stageLabel(cell.stageId)} ×${cell.qty}`;
+                const label = `${sys ? sys.metalName : ''} ${stageLabel(cell.stageId)} ×${formatNumber(cell.qty)}`;
                 previewCellsHtml.push(`
                     <div class="bp-preview-cell is-filled" style="--cell-color:${color};" title="${label}">
                         ${materialStageSvg(cell.stageId, iconColor)}
@@ -4303,7 +4326,7 @@ function renderFactoryComponentsTab() {
                             <span class="comp-glyph" style="color:${textColor};border-color:${sys.color};background:${hexToRgba(sys.color, 0.12)};">${sh.symbol}</span>
                             <div>
                                 <div class="sys-stock-name">${def.name}</div>
-                                <div class="shop-lvl" data-live-comp="${def.key}">Owned: ${have.toLocaleString()}</div>
+                                <div class="shop-lvl" data-live-comp="${def.key}">Owned: ${formatNumber(have)}</div>
                             </div>
                         </div>
                     </div>
@@ -4406,7 +4429,7 @@ function renderInfoGuide() {
                 def.shield > 0 ? `<span class="guide-stat-chip">SHIELD ${def.shield}</span>` : '',
                 `<span class="guide-stat-chip">SPD ${def.speed}</span>`,
                 `<span class="guide-stat-chip">${def.explodesOnWall ? 'BOOM' : 'DMG'} ${def.damage}</span>`,
-                `<span class="guide-stat-chip">◈ ${def.cores}</span>`
+                `<span class="guide-stat-chip">◈ ${formatNumber(def.cores)}</span>`
             ].filter(Boolean).join('');
 
             return `
@@ -4451,8 +4474,8 @@ function renderInfoGuide() {
             const lvl = unlocked ? skState.level : 1;
             const eq = unlocked ? findSkillEquipment(skill.id) : null;
             const statusText = unlocked
-                ? (eq ? `Equipped (${TOWER_SLOTS[eq.towerIndex].name})` : `Unlocked · LVL ${lvl.toLocaleString()}`)
-                : `Locked · Unlock ◈ ${skill.unlockCost.toLocaleString()}`;
+                ? (eq ? `Equipped (${TOWER_SLOTS[eq.towerIndex].name})` : `Unlocked · LVL ${formatNumber(lvl)}`)
+                : `Locked · Unlock ◈ ${formatNumber(skill.unlockCost)}`;
             return `
                 <article class="guide-card" style="border-color:${hexToRgba(skill.color, 0.48)};">
                     <div class="guide-card-head">
@@ -4593,15 +4616,15 @@ function updateHUD() {
         els.wallFill.style.boxShadow = '0 0 12px rgba(255, 59, 92, 0.9)';
     }
 
-    els.wallText.textContent = `${Math.ceil(wall.health)} / ${wall.max}`;
-    els.waveText.textContent = wave;
+    els.wallText.textContent = `${formatNumber(Math.ceil(wall.health))} / ${formatNumber(wall.max)}`;
+    els.waveText.textContent = formatNumber(wave);
 
     const pending = Math.max(0, spawnQueue.length - spawnIndex);
     const remaining = enemies.length + pending;
     els.enemiesText.textContent = `${remaining} ${remaining === 1 ? 'enemy' : 'enemies'} left`;
 
-    els.killsText.textContent = kills;
-    if (els.coresText) els.coresText.textContent = `◈ ${meta.cores.toLocaleString()}`;
+    els.killsText.textContent = formatNumber(kills);
+    if (els.coresText) els.coresText.textContent = `◈ ${formatNumber(meta.cores)}`;
 }
 
 function showOverlay(el) {
@@ -6402,7 +6425,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.7';
+    const version = 'v2.2.8';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
