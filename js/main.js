@@ -25,6 +25,9 @@ import {
     machineCycleTime,
     machineJobSnapshot,
     canAcceptWorkbenchItem,
+    isMachineItem,
+    canMachineItemUpgrade,
+    applyMachineItemToMachine,
     loadWorkbenchSlotIntoMachine,
     moveWorkbenchSlotItems,
     cancelMachineJob,
@@ -2831,6 +2834,13 @@ function getWorkbenchHintText() {
     const selIdx = workbenchState.selectedSlot;
     if (Number.isInteger(selIdx)) {
         const slot = meta.factory?.workbenchSlots?.[selIdx];
+        if (slot && isMachineItem(slot) && slot.qty > 0) {
+            const m = findMachine(slot.machineId);
+            return {
+                text: `${m ? m.name : 'Machine'} · Upgrade to T${slot.tier} (${formatNumber(slot.qty)}) — drag onto the ${m ? m.name : 'machine'}`,
+                cls: 'is-selected'
+            };
+        }
         const sys = slot ? findSystem(slot.systemId) : null;
         if (slot && sys && slot.qty > 0) {
             return {
@@ -2885,11 +2895,6 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         hideWorkbenchTooltip();
         return;
     }
-    const sys = findSystem(slot.systemId);
-    if (!sys) {
-        hideWorkbenchTooltip();
-        return;
-    }
     workbenchState.hoveredSlot = slotIndex;
     workbenchState.hoveredCraftCell = null;
 
@@ -2899,6 +2904,30 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         tip.className = 'wb-hover-tooltip';
         document.body.appendChild(tip);
         workbenchState.tooltipEl = tip;
+    }
+
+    if (isMachineItem(slot)) {
+        const machine = findMachine(slot.machineId);
+        const tier = Math.max(1, Math.floor(Number.isFinite(slot.tier) ? slot.tier : 1));
+        const machineColor = getTierColor(tier);
+        const machineName = machine ? machine.name : 'Machine';
+        tip.style.borderColor = hexToRgba(machineColor, 0.65);
+        tip.innerHTML = `
+            <span class="wb-tooltip-icon" style="color:${machineColor};">${machineIconSvg(slot.machineId)}</span>
+            <div class="wb-tooltip-body">
+                <div class="wb-tooltip-title" style="color:${machineColor};">${machineName} · Machine T${tier}</div>
+                <div class="wb-tooltip-meta">Count: ${formatNumber(slot.qty)}</div>
+                <div class="wb-tooltip-target">Drag onto the ${machineName} to upgrade it to Tier ${tier}</div>
+            </div>
+        `;
+        positionTooltipElement(tip, anchorEl);
+        return;
+    }
+
+    const sys = findSystem(slot.systemId);
+    if (!sys) {
+        hideWorkbenchTooltip();
+        return;
     }
     const slotInfo = inventorySlotInfo(slot);
     const iconColor = slotInfo.iconColor;
@@ -3006,7 +3035,9 @@ function applyWorkbenchSelectionHighlights() {
         if (!activeSlot) {
             card.classList.remove('is-drop-valid', 'is-drop-invalid', 'is-clickable-target');
         } else {
-            const check = canAcceptWorkbenchItem(meta.factory, mId, activeSlot.systemId, activeSlot.stageId, activeSlot.tier);
+            const check = isMachineItem(activeSlot)
+                ? canMachineItemUpgrade(meta.factory, mId, activeSlot)
+                : canAcceptWorkbenchItem(meta.factory, mId, activeSlot.systemId, activeSlot.stageId, activeSlot.tier);
             card.classList.toggle('is-drop-valid', check.ok);
             card.classList.toggle('is-drop-invalid', !check.ok);
             card.classList.toggle('is-clickable-target', check.ok);
@@ -3074,9 +3105,7 @@ function refreshDragGhostAndSource(drag) {
             const idx = Number(tile.dataset.wbSlot);
             if (idx === drag.slotIndex) continue;
             const dst = meta.factory?.workbenchSlots?.[idx];
-            const isValid = !dst
-                || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)
-                || drag.heldQty === drag.stackQty;
+            const isValid = dragMatchesSlot(drag, dst) || drag.heldQty === drag.stackQty;
             tile.classList.toggle('is-wb-drop-valid', isValid);
         }
     } else if (drag.sourceType === 'craft') {
@@ -3089,13 +3118,28 @@ function refreshDragGhostAndSource(drag) {
         for (const tile of els.factoryBody.querySelectorAll('[data-wb-slot]')) {
             const idx = Number(tile.dataset.wbSlot);
             const dst = meta.factory?.workbenchSlots?.[idx];
-            const isValid = !dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId);
+            const isValid = dragMatchesSlot(drag, dst);
             tile.classList.toggle('is-wb-drop-valid', isValid);
         }
     }
 }
 
 function handleDropSlotToMachine(machineId, slotIndex, qty) {
+    const slot = meta.factory?.workbenchSlots?.[slotIndex];
+    if (isMachineItem(slot)) {
+        const res = applyMachineItemToMachine(meta.factory, machineId, slotIndex);
+        if (!res.ok) {
+            showWorkbenchFeedback(res.reason || 'Cannot install this machine here', true);
+            return false;
+        }
+        clearWorkbenchFeedback();
+        const remainSlot = meta.factory.workbenchSlots?.[slotIndex];
+        workbenchState.selectedSlot = remainSlot && remainSlot.qty > 0 ? slotIndex : null;
+        showWorkbenchFeedback(`Installed ${res.machine ? res.machine.name : 'machine'} — now Tier ${res.newTier}.`);
+        saveMeta();
+        renderFactory();
+        return true;
+    }
     const res = loadWorkbenchSlotIntoMachine(meta.factory, machineId, slotIndex, qty);
     if (!res.ok) {
         showWorkbenchFeedback(res.reason || 'Cannot load item here', true);
@@ -3182,11 +3226,14 @@ function updateWorkbenchDragPointer(clientX, clientY) {
             ? getTierColor(drag.tier)
             : (sys ? sys.color : '#00f0ff');
         const iconColor = materialDisplayColor(drag.systemId, drag.tier);
+        const iconHtml = drag.machineId
+            ? `<span class="workbench-ghost-icon" style="color:${iconColor};">${machineIconSvg(drag.machineId)}</span>`
+            : `<span class="workbench-ghost-icon">${materialStageSvg(drag.stageId, iconColor)}</span>`;
 
         const ghost = document.createElement('div');
         ghost.className = 'workbench-ghost';
         ghost.style.borderColor = dragColor;
-        ghost.innerHTML = `<span class="workbench-ghost-icon">${materialStageSvg(drag.stageId, iconColor)}</span><span data-ghost-qty>${formatCompactCount(drag.heldQty)}</span>`;
+        ghost.innerHTML = `${iconHtml}<span data-ghost-qty>${formatCompactCount(drag.heldQty)}</span>`;
         document.body.appendChild(ghost);
         drag.ghostEl = ghost;
 
@@ -3288,7 +3335,9 @@ function updateWorkbenchDragPointer(clientX, clientY) {
             if (mId !== hoveredMachineId || drag.sourceType !== 'inventory') {
                 card.classList.remove('is-drop-hover', 'is-drop-blocked');
             } else {
-                const check = canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId, drag.tier);
+                const check = drag.machineId
+                    ? canMachineItemUpgrade(meta.factory, mId, dragMachineItemPayload(drag))
+                    : canAcceptWorkbenchItem(meta.factory, mId, drag.systemId, drag.stageId, drag.tier);
                 card.classList.toggle('is-drop-hover', check.ok);
                 card.classList.toggle('is-drop-blocked', !check.ok);
             }
@@ -3301,7 +3350,7 @@ function updateWorkbenchDragPointer(clientX, clientY) {
                     tile.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
                 } else {
                     const dst = meta.factory?.workbenchSlots?.[idx];
-                    if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
+                    if (dragMatchesSlot(drag, dst)) {
                         tile.classList.add('is-wb-drop-hover');
                         tile.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
                     } else if (drag.heldQty === drag.stackQty) {
@@ -3324,7 +3373,10 @@ function updateWorkbenchDragPointer(clientX, clientY) {
                 cellEl.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap', 'is-wb-drop-blocked');
             } else {
                 const dst = meta.factory?.craftGrid?.[cIdx];
-                if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
+                if (drag.machineId) {
+                    cellEl.classList.add('is-wb-drop-blocked');
+                    cellEl.classList.remove('is-wb-drop-hover', 'is-wb-drop-swap');
+                } else if (!dst || (dst.systemId === drag.systemId && dst.stageId === drag.stageId)) {
                     cellEl.classList.add('is-wb-drop-hover');
                     cellEl.classList.remove('is-wb-drop-swap', 'is-wb-drop-blocked');
                 } else if (drag.sourceType === 'inventory' || drag.heldQty === drag.stackQty) {
@@ -3517,7 +3569,11 @@ function closeMachineInfo() {
 function workbenchSlotsSignature(factory) {
     const slots = factory?.workbenchSlots || [];
     const overflowLen = Array.isArray(factory?.workbenchOverflow) ? factory.workbenchOverflow.length : 0;
-    return `${slots.map(s => (s ? `${s.systemId}:${s.stageId}:${s.oreId || ''}` : '_')).join('|')}#${overflowLen}`;
+    return `${slots.map(s => {
+        if (!s) return '_';
+        if (isMachineItem(s)) return `machine:${s.machineId}:${s.tier}:${s.qty}`;
+        return `${s.systemId}:${s.stageId}:${s.oreId || ''}:${s.tier || ''}`;
+    }).join('|')}#${overflowLen}`;
 }
 
 const INVENTORY_COMPONENT_STAGES = new Set(['triangle', 'square', 'hexagon']);
@@ -3529,7 +3585,36 @@ function materialDisplayColor(systemId, tier) {
     return sys.id === 'black' ? '#d8b4fe' : sys.color;
 }
 
+// Whether the stack being dragged can merge into the destination stack.
+function dragMatchesSlot(drag, dst) {
+    if (!dst) return true;
+    if (drag.machineId) {
+        return isMachineItem(dst)
+            && dst.machineId === drag.machineId
+            && (Number.isFinite(dst.tier) ? dst.tier : null) === (Number.isFinite(drag.tier) ? drag.tier : null);
+    }
+    return dst.systemId === drag.systemId && dst.stageId === drag.stageId;
+}
+
+function dragMachineItemPayload(drag) {
+    return { kind: 'machine', machineId: drag.machineId, tier: drag.tier };
+}
+
 function inventorySlotInfo(slot) {
+    if (isMachineItem(slot)) {
+        const machine = findMachine(slot.machineId);
+        const tier = Math.max(1, Math.floor(Number.isFinite(slot.tier) ? slot.tier : 1));
+        const color = getTierColor(tier);
+        return {
+            name: machine ? machine.name : 'Machine',
+            sub: 'Machine',
+            color,
+            iconColor: color,
+            glow: hexToRgba(color, 0.35),
+            tier,
+            machineId: slot.machineId
+        };
+    }
     if (slot.stageId === 'raw' && slot.oreId) {
         const ore = findOre(slot.oreId);
         if (ore) {
@@ -3558,12 +3643,14 @@ function inventorySlotInfo(slot) {
 
 function inventoryMatchesFilter(slot) {
     if (inventoryFilter === 'all') return true;
-    if (inventoryFilter === 'ore') return slot.stageId === 'raw';
-    if (inventoryFilter === 'components') return INVENTORY_COMPONENT_STAGES.has(slot.stageId);
+    if (inventoryFilter === 'machine') return isMachineItem(slot);
+    if (inventoryFilter === 'ore') return !isMachineItem(slot) && slot.stageId === 'raw';
+    if (inventoryFilter === 'components') return !isMachineItem(slot) && INVENTORY_COMPONENT_STAGES.has(slot.stageId);
     if (inventoryFilter === 'refined') {
-        return slot.stageId !== 'raw' && !INVENTORY_COMPONENT_STAGES.has(slot.stageId);
+        return !isMachineItem(slot) && slot.stageId !== 'raw' && !INVENTORY_COMPONENT_STAGES.has(slot.stageId);
     }
     if (inventoryFilter.startsWith('tier:')) {
+        if (isMachineItem(slot)) return false;
         const want = Number(inventoryFilter.slice(5));
         return Number(slot.tier) === want;
     }
@@ -3582,10 +3669,14 @@ function buildInventorySlotsMarkup(f) {
 
     const slotButtonHtml = (slot, idx) => {
         const info = inventorySlotInfo(slot);
+        const isMachine = isMachineItem(slot);
         const tierBadge = info.tier
             ? `<span class="workbench-tier-badge" title="Tier ${info.tier}">T${info.tier}</span>`
             : '';
         const aria = `${info.name} ${info.sub}, ${formatNumber(slot.qty)}${info.tier ? `, tier ${info.tier}` : ''}`;
+        const iconHtml = isMachine
+            ? `<span class="workbench-slot-icon" style="color:${info.iconColor};">${machineIconSvg(slot.machineId)}</span>`
+            : `<span class="workbench-slot-icon">${materialStageSvg(slot.stageId, info.iconColor)}</span>`;
         return `
             <button type="button" class="workbench-slot"
                 data-wb-slot="${idx}"
@@ -3593,7 +3684,7 @@ function buildInventorySlotsMarkup(f) {
                 title="${info.name} · ${info.sub}${info.tier ? ` · T${info.tier}` : ''} — ${formatNumber(slot.qty)}"
                 style="--wb-color:${info.color};--wb-glow:${info.glow};">
                 <span class="workbench-slot-tier">${tierBadge}</span>
-                <span class="workbench-slot-icon">${materialStageSvg(slot.stageId, info.iconColor)}</span>
+                ${iconHtml}
                 <span class="workbench-slot-qty" data-live-wb-qty>${formatCompactCount(slot.qty)}</span>
             </button>
         `;
@@ -3665,6 +3756,7 @@ function renderInventoryDockHtml(f) {
                         <option value="ore" ${inventoryFilter === 'ore' ? 'selected' : ''}>Raw Ores</option>
                         <option value="refined" ${inventoryFilter === 'refined' ? 'selected' : ''}>Refined</option>
                         <option value="components" ${inventoryFilter === 'components' ? 'selected' : ''}>Components</option>
+                        <option value="machine" ${inventoryFilter === 'machine' ? 'selected' : ''}>Machines</option>
                         ${tierOptions}
                     </select>
                     <select class="workbench-select" data-inv-sort aria-label="Sort inventory">
@@ -3713,6 +3805,7 @@ function bindInventorySlotTiles() {
                 systemId: liveSlot.systemId,
                 stageId: liveSlot.stageId,
                 tier: Number.isFinite(liveSlot.tier) ? liveSlot.tier : null,
+                machineId: isMachineItem(liveSlot) ? liveSlot.machineId : null,
                 stackQty: liveSlot.qty,
                 heldQty: defaultOne ? Math.min(liveSlot.qty, 1) : liveSlot.qty,
                 bubbleId: defaultOne ? '1' : 'all',
@@ -4066,7 +4159,7 @@ function renderFactoryWorkbenchTab() {
 
     const match = matchCraftingWorkbench(f, activeCraftMachineId);
     const matchLabel = match
-        ? `Ready to Produce: ${match.machine.name} Tier ${match.blueprint.targetTier}`
+        ? `Ready to Produce: ${match.machine.name} Tier ${match.blueprint.targetTier} → Inventory`
         : 'Place components to match any Machine Blueprint (or Paste Ghost).';
 
     const selectorHtml = FACTORY_MACHINES.map((m) => {
@@ -4212,7 +4305,7 @@ function renderFactoryWorkbenchTab() {
                 return;
             }
             activeCraftMachineId = res.machineId;
-            showWorkbenchFeedback(`Produced ${res.machine.name} Tier ${res.newTier}!`);
+            showWorkbenchFeedback(`Produced ${res.machine.name} Tier ${res.targetTier} machine → Inventory. Drag it onto the ${res.machine.name} to install.`);
             saveMeta();
             renderFactory();
         });
@@ -6438,7 +6531,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.9';
+    const version = 'v2.3.0';
     let sha = 'unknown';
     try {
         const controller = new AbortController();

@@ -704,6 +704,41 @@ export function findMachine(id) {
     return FACTORY_MACHINES.find(m => m.id === id) || null;
 }
 
+// Machine items are produced on the Workbench and stored in the Inventory.
+// They are not part of the material pipeline: they carry a machineId and the
+// tier that machine reaches when the item is installed.
+export function isMachineItem(slot) {
+    return Boolean(slot && slot.kind === 'machine' && findMachine(slot.machineId));
+}
+
+function normalizeMachineTier(tier) {
+    return Math.max(1, Math.floor(Number.isFinite(tier) ? tier : 1));
+}
+
+function cloneSlotEntry(entry, qty) {
+    if (isMachineItem(entry)) {
+        return { kind: 'machine', machineId: entry.machineId, tier: normalizeMachineTier(entry.tier), qty };
+    }
+    const copy = { systemId: entry.systemId, stageId: entry.stageId, qty };
+    if (entry.stageId === 'raw' && entry.oreId) copy.oreId = entry.oreId;
+    if (Number.isFinite(entry.tier)) copy.tier = entry.tier;
+    return copy;
+}
+
+function sameSlotKind(a, b) {
+    if (!a || !b) return false;
+    if (isMachineItem(a) || isMachineItem(b)) {
+        return isMachineItem(a) && isMachineItem(b)
+            && a.machineId === b.machineId
+            && normalizeMachineTier(a.tier) === normalizeMachineTier(b.tier);
+    }
+    return a.systemId === b.systemId
+        && a.stageId === b.stageId
+        && (a.stageId === 'raw'
+            ? (a.oreId || null) === (b.oreId || null)
+            : (Number.isFinite(a.tier) ? a.tier : null) === (Number.isFinite(b.tier) ? b.tier : null));
+}
+
 export function findMachineBlueprintDef(machineId) {
     return MACHINE_BLUEPRINTS.find(b => b.machineId === machineId) || MACHINE_BLUEPRINTS[0];
 }
@@ -1162,10 +1197,16 @@ export function sanitizeFactoryState(saved) {
     if (Array.isArray(saved.workbenchSlots)) {
         for (let i = 0; i < slotCount; i++) {
             const slot = saved.workbenchSlots[i];
-            if (slot && typeof slot === 'object'
-                && findSystem(slot.systemId)
-                && MATERIAL_STAGES.some(st => st.id === slot.stageId)
-                && Number.isFinite(slot.qty) && Math.floor(slot.qty) > 0) {
+            if (!slot || typeof slot !== 'object' || !(Number.isFinite(slot.qty) && Math.floor(slot.qty) > 0)) continue;
+            if (isMachineItem(slot)) {
+                fresh.workbenchSlots[i] = {
+                    kind: 'machine',
+                    machineId: slot.machineId,
+                    tier: normalizeMachineTier(slot.tier),
+                    qty: Math.floor(slot.qty)
+                };
+            } else if (findSystem(slot.systemId)
+                && MATERIAL_STAGES.some(st => st.id === slot.stageId)) {
                 fresh.workbenchSlots[i] = {
                     systemId: slot.systemId,
                     stageId: slot.stageId,
@@ -1179,10 +1220,11 @@ export function sanitizeFactoryState(saved) {
         }
         if (Array.isArray(saved.workbenchOverflow)) {
             for (const entry of saved.workbenchOverflow) {
-                if (entry && typeof entry === 'object'
-                    && findSystem(entry.systemId)
-                    && MATERIAL_STAGES.some(st => st.id === entry.stageId)
-                    && Number.isFinite(entry.qty) && Math.floor(entry.qty) > 0) {
+                if (!entry || typeof entry !== 'object' || !(Number.isFinite(entry.qty) && Math.floor(entry.qty) > 0)) continue;
+                if (isMachineItem(entry)) {
+                    addMachineItemToInventory(fresh, entry.machineId, entry.tier, Math.floor(entry.qty));
+                } else if (findSystem(entry.systemId)
+                    && MATERIAL_STAGES.some(st => st.id === entry.stageId)) {
                     addMaterialToWorkbench(fresh, entry.systemId, entry.stageId, Math.floor(entry.qty));
                 }
             }
@@ -1501,12 +1543,7 @@ export function flushWorkbenchOverflow(factory) {
     const remaining = [];
     for (const entry of factory.workbenchOverflow) {
         if (!entry || entry.qty <= 0) continue;
-        const matchSlot = factory.workbenchSlots.find(s => s
-            && s.systemId === entry.systemId
-            && s.stageId === entry.stageId
-            && (entry.stageId === 'raw'
-                ? (s.oreId || null) === (entry.oreId || null)
-                : (Number.isFinite(s.tier) ? s.tier : null) === (Number.isFinite(entry.tier) ? entry.tier : null)));
+        const matchSlot = factory.workbenchSlots.find(s => s && sameSlotKind(s, entry));
         if (matchSlot) {
             matchSlot.qty += entry.qty;
             moved = true;
@@ -1514,14 +1551,7 @@ export function flushWorkbenchOverflow(factory) {
         }
         const emptyIdx = factory.workbenchSlots.indexOf(null);
         if (emptyIdx >= 0) {
-            const slot = {
-                systemId: entry.systemId,
-                stageId: entry.stageId,
-                qty: entry.qty
-            };
-            if (entry.stageId === 'raw' && entry.oreId) slot.oreId = entry.oreId;
-            if (Number.isFinite(entry.tier)) slot.tier = entry.tier;
-            factory.workbenchSlots[emptyIdx] = slot;
+            factory.workbenchSlots[emptyIdx] = cloneSlotEntry(entry, entry.qty);
             moved = true;
         } else {
             remaining.push(entry);
@@ -1581,6 +1611,69 @@ export function addMaterialToWorkbench(factory, systemId, stageId, amount, opts 
     return true;
 }
 
+// Adds a produced machine upgrade item to the Inventory (or overflow), merging
+// with an existing stack of the same machine + tier.
+export function addMachineItemToInventory(factory, machineId, tier, amount = 1) {
+    const qty = Math.floor(amount);
+    const machine = findMachine(machineId);
+    if (!factory || !machine || qty <= 0) return false;
+    ensureWorkbenchSlotsSize(factory);
+    const t = normalizeMachineTier(tier);
+    const matches = (s) => s && s.kind === 'machine' && s.machineId === machineId && normalizeMachineTier(s.tier) === t;
+    const existing = factory.workbenchSlots.find(matches);
+    if (existing) {
+        existing.qty += qty;
+        return true;
+    }
+    const emptyIdx = factory.workbenchSlots.indexOf(null);
+    if (emptyIdx >= 0) {
+        factory.workbenchSlots[emptyIdx] = { kind: 'machine', machineId, tier: t, qty };
+        return true;
+    }
+    if (!Array.isArray(factory.workbenchOverflow)) factory.workbenchOverflow = [];
+    const overflowMatch = factory.workbenchOverflow.find(matches);
+    if (overflowMatch) {
+        overflowMatch.qty += qty;
+    } else {
+        factory.workbenchOverflow.push({ kind: 'machine', machineId, tier: t, qty });
+    }
+    return true;
+}
+
+export function canMachineItemUpgrade(factory, machineId, item) {
+    if (!isMachineItem(item)) return { ok: false, reason: 'Not a machine item' };
+    const machine = findMachine(machineId);
+    if (!machine) return { ok: false, reason: 'Unknown machine' };
+    if (item.machineId !== machineId) {
+        const itemMachine = findMachine(item.machineId);
+        return { ok: false, reason: `This is a ${itemMachine ? itemMachine.name : 'machine'} upgrade` };
+    }
+    const currentTier = factory?.machines?.[machineId] || 1;
+    const itemTier = normalizeMachineTier(item.tier);
+    if (itemTier <= currentTier) {
+        return { ok: false, reason: `${machine.name} is already Tier ${currentTier}` };
+    }
+    return { ok: true, reason: '', newTier: itemTier };
+}
+
+// Installs one machine item into its matching machine, raising that machine's
+// tier and consuming the item.
+export function applyMachineItemToMachine(factory, machineId, slotIndex) {
+    if (!factory || !Array.isArray(factory.workbenchSlots)) {
+        return { ok: false, reason: 'Invalid workbench' };
+    }
+    const src = factory.workbenchSlots[slotIndex];
+    const check = canMachineItemUpgrade(factory, machineId, src);
+    if (!check.ok) return check;
+    if (!factory.machines) factory.machines = {};
+    factory.machines[machineId] = check.newTier;
+    src.qty -= 1;
+    if (src.qty <= 0) factory.workbenchSlots[slotIndex] = null;
+    flushWorkbenchOverflow(factory);
+    syncWorkbenchTotals(factory);
+    return { ok: true, machineId, machine: findMachine(machineId), newTier: check.newTier };
+}
+
 export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
     if (!factory || !Array.isArray(factory.workbenchSlots)) {
         return { ok: false, reason: 'Invalid workbench' };
@@ -1602,14 +1695,7 @@ export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
     const dst = factory.workbenchSlots[toIdx];
 
     if (!dst) {
-        const slot = {
-            systemId: src.systemId,
-            stageId: src.stageId,
-            qty: moveQty
-        };
-        if (src.stageId === 'raw' && src.oreId) slot.oreId = src.oreId;
-        if (Number.isFinite(src.tier)) slot.tier = src.tier;
-        factory.workbenchSlots[toIdx] = slot;
+        factory.workbenchSlots[toIdx] = cloneSlotEntry(src, moveQty);
         src.qty -= moveQty;
         if (src.qty <= 0) factory.workbenchSlots[fromIdx] = null;
         flushWorkbenchOverflow(factory);
@@ -1617,11 +1703,7 @@ export function moveWorkbenchSlotItems(factory, fromIdx, toIdx, qty) {
         return { ok: true, action: 'moved' };
     }
 
-    const sameKind = dst.systemId === src.systemId
-        && dst.stageId === src.stageId
-        && (src.stageId === 'raw'
-            ? (dst.oreId || null) === (src.oreId || null)
-            : (Number.isFinite(dst.tier) ? dst.tier : null) === (Number.isFinite(src.tier) ? src.tier : null));
+    const sameKind = sameSlotKind(dst, src);
     if (sameKind) {
         dst.qty += moveQty;
         src.qty -= moveQty;
@@ -1648,6 +1730,9 @@ export function loadWorkbenchSlotIntoMachine(factory, machineId, slotIdx, qty) {
     const src = factory.workbenchSlots[slotIdx];
     if (!src || src.qty <= 0) {
         return { ok: false, reason: 'Empty workbench slot' };
+    }
+    if (isMachineItem(src)) {
+        return { ok: false, reason: 'Drag this machine onto its matching machine to install it' };
     }
     const check = canAcceptWorkbenchItem(factory, machineId, src.systemId, src.stageId, src.tier);
     if (!check.ok) return check;
@@ -1782,6 +1867,9 @@ export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1)
     const src = factory.workbenchSlots[invIdx];
     if (!src || src.qty <= 0) {
         return { ok: false, reason: 'Empty inventory slot' };
+    }
+    if (isMachineItem(src)) {
+        return { ok: false, reason: 'Machine items can only be installed on their matching machine' };
     }
     const take = Math.max(1, Math.min(src.qty, Math.floor(qty)));
     const existing = factory.craftGrid[gridIdx];
@@ -2004,16 +2092,16 @@ export function produceFromCraftingWorkbench(factory, preferredMachineId = null)
             }
         }
     }
-    if (!factory.machines) factory.machines = {};
-    const newTier = (factory.machines[match.machineId] || 1) + 1;
-    factory.machines[match.machineId] = newTier;
+    const targetTier = blueprint.targetTier;
+    const added = addMachineItemToInventory(factory, match.machineId, targetTier, 1);
     clearCraftGhost(factory);
     syncWorkbenchTotals(factory);
     return {
-        ok: true,
+        ok: added,
         machineId: match.machineId,
         machine: match.machine,
-        newTier
+        targetTier,
+        reason: added ? '' : 'Inventory is full'
     };
 }
 
