@@ -2900,8 +2900,8 @@ function showWorkbenchTooltip(slotIndex, anchorEl) {
         document.body.appendChild(tip);
         workbenchState.tooltipEl = tip;
     }
-    const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
     const slotInfo = inventorySlotInfo(slot);
+    const iconColor = slotInfo.iconColor;
     const tierSuffix = slotInfo.tier ? ` · Tier ${slotInfo.tier}` : '';
     const titleText = slot.stageId === 'raw' && slot.oreId
         ? `${slotInfo.name}${tierSuffix}`
@@ -2934,6 +2934,8 @@ function showCraftCellTooltip(cellIndex, anchorEl) {
         hideWorkbenchTooltip();
         return;
     }
+    const entryColor = Number.isFinite(entry.tier) ? getTierColor(entry.tier) : sys.color;
+    const iconColor = materialDisplayColor(entry.systemId, entry.tier);
     workbenchState.hoveredCraftCell = cellIndex;
     workbenchState.hoveredSlot = null;
 
@@ -2944,8 +2946,7 @@ function showCraftCellTooltip(cellIndex, anchorEl) {
         document.body.appendChild(tip);
         workbenchState.tooltipEl = tip;
     }
-    const iconColor = sys.id === 'black' ? '#d8b4fe' : sys.color;
-    tip.style.borderColor = hexToRgba(sys.color, 0.65);
+    tip.style.borderColor = hexToRgba(entryColor, 0.65);
 
     let metaLine = '';
     let targetLine = '';
@@ -3177,11 +3178,14 @@ function updateWorkbenchDragPointer(clientX, clientY) {
         }
 
         const sys = findSystem(drag.systemId);
-        const iconColor = sys ? (sys.id === 'black' ? '#d8b4fe' : sys.color) : '#00f0ff';
+        const dragColor = Number.isFinite(drag.tier)
+            ? getTierColor(drag.tier)
+            : (sys ? sys.color : '#00f0ff');
+        const iconColor = materialDisplayColor(drag.systemId, drag.tier);
 
         const ghost = document.createElement('div');
         ghost.className = 'workbench-ghost';
-        ghost.style.borderColor = sys ? sys.color : '#00f0ff';
+        ghost.style.borderColor = dragColor;
         ghost.innerHTML = `<span class="workbench-ghost-icon">${materialStageSvg(drag.stageId, iconColor)}</span><span data-ghost-qty>${formatCompactCount(drag.heldQty)}</span>`;
         document.body.appendChild(ghost);
         drag.ghostEl = ghost;
@@ -3518,6 +3522,13 @@ function workbenchSlotsSignature(factory) {
 
 const INVENTORY_COMPONENT_STAGES = new Set(['triangle', 'square', 'hexagon']);
 
+function materialDisplayColor(systemId, tier) {
+    if (Number.isFinite(tier)) return getTierColor(tier);
+    const sys = findSystem(systemId);
+    if (!sys) return '#00f0ff';
+    return sys.id === 'black' ? '#d8b4fe' : sys.color;
+}
+
 function inventorySlotInfo(slot) {
     if (slot.stageId === 'raw' && slot.oreId) {
         const ore = findOre(slot.oreId);
@@ -3533,14 +3544,15 @@ function inventorySlotInfo(slot) {
         }
     }
     const sys = findSystem(slot.systemId);
-    const color = sys ? sys.color : '#00f0ff';
+    const tier = Number.isFinite(slot.tier) ? slot.tier : null;
+    const color = tier !== null ? getTierColor(tier) : (sys ? sys.color : '#00f0ff');
     return {
         name: sys ? sys.metalName : 'Material',
         sub: stageLabel(slot.stageId),
         color,
-        iconColor: sys && sys.id === 'black' ? '#d8b4fe' : color,
-        glow: sys ? sys.glow : 'rgba(0, 240, 255, 0.35)',
-        tier: Number.isFinite(slot.tier) ? slot.tier : null
+        iconColor: materialDisplayColor(slot.systemId, tier),
+        glow: hexToRgba(color, 0.35),
+        tier
     };
 }
 
@@ -3800,7 +3812,7 @@ function updateFactoryLiveUI() {
         const snap = machineJobSnapshot(f, m.id);
         if (!snap) continue;
         const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
-        const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
+        const sysColor = Number.isFinite(snap.tier) ? getTierColor(snap.tier) : (jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd');
 
         const card = els.factoryBody.querySelector(`[data-machine-card="${m.id}"]`);
         if (card) {
@@ -3891,7 +3903,7 @@ function renderFactoryMachinesTab() {
             const snap = machineJobSnapshot(f, m.id);
             const tier = f.machines?.[m.id] || 1;
             const jobSys = snap.systemId ? findSystem(snap.systemId) : null;
-            const sysColor = jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd';
+            const sysColor = Number.isFinite(snap.tier) ? getTierColor(snap.tier) : (jobSys ? (jobSys.id === 'black' ? '#d8b4fe' : jobSys.color) : '#9db7cd');
 
             const stateCls = snap.active
                 ? 'is-active-job'
@@ -4020,8 +4032,8 @@ function renderFactoryWorkbenchTab() {
         if (placed && placed.qty > 0) {
             classes.push('is-filled');
             const sys = findSystem(placed.systemId);
-            const color = sys ? sys.color : '#00f0ff';
-            const iconColor = sys && sys.id === 'black' ? '#d8b4fe' : color;
+            const color = Number.isFinite(placed.tier) ? getTierColor(placed.tier) : (sys ? sys.color : '#00f0ff');
+            const iconColor = materialDisplayColor(placed.systemId, placed.tier);
             styleStr = `--cell-color:${color};`;
             if (ghost) {
                 const matchOk = placed.systemId === ghost.systemId
@@ -4251,6 +4263,7 @@ function renderFactoryWorkbenchTab() {
                     craftIndex: cIdx,
                     systemId: placed.systemId,
                     stageId: placed.stageId,
+                    tier: Number.isFinite(placed.tier) ? placed.tier : null,
                     stackQty: placed.qty,
                     heldQty: placed.qty,
                     bubbleId: 'all',
@@ -6425,7 +6438,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.8';
+    const version = 'v2.2.9';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
