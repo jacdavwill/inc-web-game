@@ -777,7 +777,8 @@ function resetCurrentProfile() {
     meta.cores = fresh.cores;
     meta.upgrades = fresh.upgrades;
     meta.towers = fresh.towers;
-    meta.factory = fresh.factory;
+    // A reset starts with a clean slate: keep machine/system defaults but empty inventory.
+    meta.factory = defaultFactoryState({ seedInventory: false });
     activeTowerPicker = null;
     selectedPlanetId = 'p1';
     activeFactoryTab = 'machines';
@@ -4542,8 +4543,8 @@ function renderSettingsView() {
     if (els.settingsResetStatus) {
         const modeLabel = testingMode ? 'Testing Mode (1,000,000 ◈)' : 'Normal Mode (0 ◈)';
         els.settingsResetStatus.textContent = resetConfirmArmed
-            ? `Are you sure? This will reset ${modeLabel} progress.`
-            : `Active profile: ${modeLabel}. Clears upgrades, towers, and skills for this mode.`;
+            ? `Are you sure? This will reset ${modeLabel} progress and empty your inventory.`
+            : `Active profile: ${modeLabel}. Clears upgrades, towers, skills, inventory and resources for this mode.`;
     }
     if (isInfo) {
         renderInfoGuide();
@@ -6396,7 +6397,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.4';
+    const version = 'v2.2.5';
     let sha = 'unknown';
     try {
         const controller = new AbortController();

@@ -1039,7 +1039,8 @@ function defaultPlanetState(planetDef) {
     };
 }
 
-export function defaultFactoryState() {
+export function defaultFactoryState(options = {}) {
+    const seedInventory = options.seedInventory !== false;
     const systems = {};
     const materials = {};
     for (const st of MATERIAL_STAGES) {
@@ -1056,7 +1057,7 @@ export function defaultFactoryState() {
     for (const ore of ORE_TIERS) {
         ores[ore.id] = 0;
     }
-    ores.copper = 12;
+    ores.copper = seedInventory ? 12 : 0;
 
     // 50 Planets (only #1 Emberis starts unlocked)
     const planets = {};
@@ -1065,7 +1066,7 @@ export function defaultFactoryState() {
     }
 
     // Starter ore, intermediate metal stocks, and starter components in the 20-slot Inventory.
-    const starterEntries = [
+    const starterEntries = seedInventory ? [
         ['red', 'raw', 16],
         ['red', 'crushed', 6],
         ['red', 'ingot', 8],
@@ -1079,7 +1080,7 @@ export function defaultFactoryState() {
         ['red', 'triangle', 3],
         ['red', 'square', 2],
         ['red', 'hexagon', 2]
-    ];
+    ] : [];
     const workbenchSlots = Array(FACTORY_CONFIG.baseWorkbenchSlots).fill(null);
     starterEntries.forEach(([systemId, stageId, qty], idx) => {
         workbenchSlots[idx] = { systemId, stageId, qty };
