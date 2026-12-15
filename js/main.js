@@ -331,7 +331,7 @@ function pointSegmentDistance(px, py, x1, y1, x2, y2) {
 const META_KEY = 'neonWall.meta.v1';
 const TEST_META_KEY = 'neonWall.meta.test.v1';
 const TESTING_MODE_KEY = 'neonWall.testingMode.v1';
-const TESTING_START_CORES = 1000000;
+const TESTING_START_CORES = 1000000000;
 
 function loadTestingMode() {
     try {
@@ -709,6 +709,10 @@ function loadMeta(isTesting = testingMode) {
         }
     } catch (e) {
         // Storage unavailable or corrupted: fall back to a fresh profile.
+    }
+    // Testing mode is a sandbox: keep the balance at the full starting grant.
+    if (isTesting && fresh.cores < TESTING_START_CORES) {
+        fresh.cores = TESTING_START_CORES;
     }
     return fresh;
 }
@@ -2742,6 +2746,7 @@ function stageLabel(stageId) {
 
 function formatCompactCount(n) {
     const v = Math.floor(n || 0);
+    if (v >= 1000000000) return `${(v / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
     if (v >= 1000000) return `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
     if (v >= 10000) return `${(v / 1000).toFixed(1).replace(/\.0$/, '')}k`;
     return String(v);
@@ -4488,7 +4493,7 @@ function renderInfoGuide() {
         {
             icon: '⚙', color: '#7dff5a', tag: 'SANDBOX',
             name: 'Testing Mode Profile',
-            desc: 'Toggle Test Mode on the menu or in Settings to switch to an isolated sandbox profile starting with 1,000,000 cores without overwriting your normal save.'
+            desc: 'Toggle Test Mode on the menu or in Settings to switch to an isolated sandbox profile starting with 1,000,000,000 cores without overwriting your normal save.'
         },
         {
             icon: '◔', color: '#ff2d95', tag: 'ANALYTICS',
@@ -4541,7 +4546,7 @@ function renderSettingsView() {
         els.btnResetProfile.textContent = resetConfirmArmed ? 'Click Again to Confirm' : 'Reset Profile';
     }
     if (els.settingsResetStatus) {
-        const modeLabel = testingMode ? 'Testing Mode (1,000,000 ◈)' : 'Normal Mode (0 ◈)';
+        const modeLabel = testingMode ? 'Testing Mode (1,000,000,000 ◈)' : 'Normal Mode (0 ◈)';
         els.settingsResetStatus.textContent = resetConfirmArmed
             ? `Are you sure? This will reset ${modeLabel} progress and empty your inventory.`
             : `Active profile: ${modeLabel}. Clears upgrades, towers, skills, inventory and resources for this mode.`;
@@ -6397,7 +6402,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- Version tag ----------
 async function updateVersionTag() {
-    const version = 'v2.2.6';
+    const version = 'v2.2.7';
     let sha = 'unknown';
     try {
         const controller = new AbortController();
