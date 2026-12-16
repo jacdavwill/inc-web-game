@@ -504,6 +504,7 @@ export function getTierFamily(tier) {
 }
 
 // Lowercase codes use primary metal; uppercase T/S/H or accent-marked stages scale up with machine tier.
+// Machine sub-component codes place lower-order machines into higher-order Machine Blueprints.
 const BLUEPRINT_ROLE_MAP = {
     o: { stageId: 'raw', accent: false },
     u: { stageId: 'crushed', accent: false },
@@ -517,10 +518,23 @@ const BLUEPRINT_ROLE_MAP = {
     c: { stageId: 'core', accent: true },
     T: { stageId: 'triangle', accent: true },
     S: { stageId: 'square', accent: true },
-    H: { stageId: 'hexagon', accent: true }
+    H: { stageId: 'hexagon', accent: true },
+    C: { machineId: 'crusher' },
+    M: { machineId: 'smelter' },
+    R: { machineId: 'refiner' },
+    L: { machineId: 'roller' },
+    P: { machineId: 'presser' },
+    E: { machineId: 'extruder' },
+    K: { machineId: 'cutter' },
+    D: { machineId: 'edger' },
+    G: { machineId: 'stamper' },
+    U: { machineId: 'triBuilder' },
+    Q: { machineId: 'sqBuilder' },
+    W: { machineId: 'hexWelder' }
 };
 
 // Machine Blueprints for all 12 Forge machines, scaling in size (3x2 up to 8x6) and metal tier.
+// Advanced machines incorporate lower-order machines as sub-components.
 export const MACHINE_BLUEPRINTS = [
     {
         machineId: 'crusher',
@@ -571,27 +585,27 @@ export const MACHINE_BLUEPRINTS = [
     },
     {
         machineId: 'presser',
-        cols: 4,
-        rows: 4,
+        cols: 5,
+        rows: 3,
         baseMetalOffset: 0,
         accentOffset: 1,
         pattern: [
-            '.pp.',
-            'raar',
-            'pssp',
-            '.pp.'
+            'p.a.p',
+            'rsLsr',
+            'p.a.p'
         ]
     },
     {
         machineId: 'extruder',
         cols: 5,
-        rows: 3,
+        rows: 4,
         baseMetalOffset: 1,
         accentOffset: 0,
         pattern: [
-            'p.i.p',
+            '.i.i.',
+            'prMrp',
             'srrrs',
-            'p.i.p'
+            '.p.p.'
         ]
     },
     {
@@ -602,7 +616,7 @@ export const MACHINE_BLUEPRINTS = [
         accentOffset: 0,
         pattern: [
             '.bTb.',
-            'p.r.p',
+            'prRrp',
             'bbabb',
             '.p.p.'
         ]
@@ -615,7 +629,7 @@ export const MACHINE_BLUEPRINTS = [
         accentOffset: 1,
         pattern: [
             '.e..e.',
-            'bTaaTb',
+            'bKaaEb',
             'r.pp.r',
             '.e..e.'
         ]
@@ -628,7 +642,7 @@ export const MACHINE_BLUEPRINTS = [
         accentOffset: 1,
         pattern: [
             '.pSSp.',
-            'ac..ca',
+            'aP..Ra',
             'pr..rp',
             '.pSSp.'
         ]
@@ -642,7 +656,7 @@ export const MACHINE_BLUEPRINTS = [
         pattern: [
             '..TT..',
             '.e..e.',
-            'b.cc.b',
+            'bDccGb',
             'p.TT.p',
             '.e..e.'
         ]
@@ -656,7 +670,7 @@ export const MACHINE_BLUEPRINTS = [
         pattern: [
             '.pSSSp.',
             'e.c.c.e',
-            'T.a.a.T',
+            'T.P.D.T',
             'e.c.c.e',
             '.pSSSp.'
         ]
@@ -670,7 +684,7 @@ export const MACHINE_BLUEPRINTS = [
         pattern: [
             '..eHHe..',
             '.T.cc.T.',
-            'p.aSSa.p',
+            'p.aUQa.p',
             'p.aSSa.p',
             '.T.cc.T.',
             '..eHHe..'
@@ -760,6 +774,7 @@ export function getMachineBlueprint(machineId, currentTier = 1) {
     const grid = [];
     const totalsMap = new Map();
 
+    const reqSubMachineTier = Math.max(2, curTier);
     for (let r = 0; r < bpDef.rows; r++) {
         const rowStr = bpDef.pattern[r] || '';
         const rowArr = [];
@@ -768,6 +783,28 @@ export function getMachineBlueprint(machineId, currentTier = 1) {
             const role = BLUEPRINT_ROLE_MAP[ch];
             if (!role) {
                 rowArr.push(null);
+                continue;
+            }
+            if (role.machineId) {
+                const entry = {
+                    r,
+                    c,
+                    kind: 'machine',
+                    machineId: role.machineId,
+                    tier: reqSubMachineTier,
+                    qty: 1
+                };
+                rowArr.push(entry);
+                cells.push(entry);
+                const k = `machine:${role.machineId}:${reqSubMachineTier}`;
+                const agg = totalsMap.get(k) || {
+                    kind: 'machine',
+                    machineId: role.machineId,
+                    tier: reqSubMachineTier,
+                    qty: 0
+                };
+                agg.qty += 1;
+                totalsMap.set(k, agg);
                 continue;
             }
             const sys = role.accent ? accentSys : primarySys;
@@ -1330,10 +1367,16 @@ export function sanitizeFactoryState(saved) {
     if (Array.isArray(saved.craftGrid)) {
         for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
             const cell = saved.craftGrid[i];
-            if (cell && typeof cell === 'object'
-                && findSystem(cell.systemId)
-                && MATERIAL_STAGES.some(st => st.id === cell.stageId)
-                && Number.isFinite(cell.qty) && Math.floor(cell.qty) > 0) {
+            if (!cell || typeof cell !== 'object' || !(Number.isFinite(cell.qty) && Math.floor(cell.qty) > 0)) continue;
+            if (isMachineItem(cell)) {
+                fresh.craftGrid[i] = {
+                    kind: 'machine',
+                    machineId: cell.machineId,
+                    tier: normalizeMachineTier(cell.tier),
+                    qty: Math.floor(cell.qty)
+                };
+            } else if (findSystem(cell.systemId)
+                && MATERIAL_STAGES.some(st => st.id === cell.stageId)) {
                 fresh.craftGrid[i] = {
                     systemId: cell.systemId,
                     stageId: cell.stageId,
@@ -1350,10 +1393,16 @@ export function sanitizeFactoryState(saved) {
     if (Array.isArray(saved.craftGhost)) {
         for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
             const g = saved.craftGhost[i];
-            if (g && typeof g === 'object'
-                && findSystem(g.systemId)
-                && MATERIAL_STAGES.some(st => st.id === g.stageId)
-                && Number.isFinite(g.qty) && Math.floor(g.qty) > 0) {
+            if (!g || typeof g !== 'object' || !(Number.isFinite(g.qty) && Math.floor(g.qty) > 0)) continue;
+            if (isMachineItem(g)) {
+                fresh.craftGhost[i] = {
+                    kind: 'machine',
+                    machineId: g.machineId,
+                    tier: normalizeMachineTier(g.tier),
+                    qty: Math.floor(g.qty)
+                };
+            } else if (findSystem(g.systemId)
+                && MATERIAL_STAGES.some(st => st.id === g.stageId)) {
                 fresh.craftGhost[i] = {
                     systemId: g.systemId,
                     stageId: g.stageId,
@@ -1840,11 +1889,20 @@ export function pasteBlueprintGhost(factory, machineId) {
     factory.craftGhost = Array(FACTORY_CONFIG.craftCells).fill(null);
     for (const cell of bp.cells) {
         const idx = (cell.r + dr) * FACTORY_CONFIG.craftCols + (cell.c + dc);
-        factory.craftGhost[idx] = {
-            systemId: cell.systemId,
-            stageId: cell.stageId,
-            qty: cell.qty
-        };
+        if (cell.kind === 'machine') {
+            factory.craftGhost[idx] = {
+                kind: 'machine',
+                machineId: cell.machineId,
+                tier: normalizeMachineTier(cell.tier),
+                qty: cell.qty
+            };
+        } else {
+            factory.craftGhost[idx] = {
+                systemId: cell.systemId,
+                stageId: cell.stageId,
+                qty: cell.qty
+            };
+        }
     }
     factory.ghostMachineId = bp.machineId;
     return bp;
@@ -1854,6 +1912,39 @@ export function clearCraftGhost(factory) {
     if (!factory) return;
     factory.craftGhost = Array(FACTORY_CONFIG.craftCells).fill(null);
     factory.ghostMachineId = null;
+}
+
+function sameCraftCellKind(a, b) {
+    if (!a || !b) return false;
+    if (isMachineItem(a) || isMachineItem(b)) {
+        return isMachineItem(a) && isMachineItem(b)
+            && a.machineId === b.machineId
+            && normalizeMachineTier(a.tier) === normalizeMachineTier(b.tier);
+    }
+    return a.systemId === b.systemId && a.stageId === b.stageId;
+}
+
+function returnCraftCellEntryToInventory(factory, entry, qty) {
+    if (!entry || qty <= 0) return;
+    if (isMachineItem(entry)) {
+        addMachineItemToInventory(factory, entry.machineId, entry.tier, qty);
+    } else {
+        addMaterialToWorkbench(factory, entry.systemId, entry.stageId, qty,
+            { oreId: entry.oreId, tier: entry.tier });
+    }
+}
+
+function craftCellMatchesRequirement(placed, req) {
+    if (!req) return !placed || placed.qty <= 0;
+    if (!placed || placed.qty < req.qty) return false;
+    if (req.kind === 'machine') {
+        return isMachineItem(placed)
+            && placed.machineId === req.machineId
+            && normalizeMachineTier(placed.tier) >= normalizeMachineTier(req.tier);
+    }
+    return !isMachineItem(placed)
+        && placed.systemId === req.systemId
+        && placed.stageId === req.stageId;
 }
 
 export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1) {
@@ -1868,20 +1959,15 @@ export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1)
     if (!src || src.qty <= 0) {
         return { ok: false, reason: 'Empty inventory slot' };
     }
-    if (isMachineItem(src)) {
-        return { ok: false, reason: 'Machine items can only be installed on their matching machine' };
-    }
     const take = Math.max(1, Math.min(src.qty, Math.floor(qty)));
     const existing = factory.craftGrid[gridIdx];
 
-    if (existing && (existing.systemId !== src.systemId || existing.stageId !== src.stageId)) {
-        addMaterialToWorkbench(factory, existing.systemId, existing.stageId, existing.qty,
-            { oreId: existing.oreId, tier: existing.tier });
+    if (existing && !sameCraftCellKind(existing, src)) {
+        returnCraftCellEntryToInventory(factory, existing, existing.qty);
         factory.craftGrid[gridIdx] = null;
     }
 
-    const sysId = src.systemId;
-    const stageId = src.stageId;
+    const placedClone = cloneSlotEntry(src, take);
     src.qty -= take;
     if (src.qty <= 0) {
         factory.workbenchSlots[invIdx] = null;
@@ -1890,10 +1976,7 @@ export function placeInventoryItemOnWorkbench(factory, invIdx, gridIdx, qty = 1)
     if (factory.craftGrid[gridIdx]) {
         factory.craftGrid[gridIdx].qty += take;
     } else {
-        const cell = { systemId: sysId, stageId, qty: take };
-        if (stageId === 'raw' && src.oreId) cell.oreId = src.oreId;
-        if (Number.isFinite(src.tier)) cell.tier = src.tier;
-        factory.craftGrid[gridIdx] = cell;
+        factory.craftGrid[gridIdx] = placedClone;
     }
 
     flushWorkbenchOverflow(factory);
@@ -1915,15 +1998,12 @@ export function moveCraftingGridItem(factory, fromGridIdx, toGridIdx, qty = Infi
     const dst = factory.craftGrid[toGridIdx];
 
     if (!dst) {
-        const cell = { systemId: src.systemId, stageId: src.stageId, qty: take };
-        if (src.stageId === 'raw' && src.oreId) cell.oreId = src.oreId;
-        if (Number.isFinite(src.tier)) cell.tier = src.tier;
-        factory.craftGrid[toGridIdx] = cell;
+        factory.craftGrid[toGridIdx] = cloneSlotEntry(src, take);
         src.qty -= take;
         if (src.qty <= 0) factory.craftGrid[fromGridIdx] = null;
         return { ok: true, action: 'moved' };
     }
-    if (dst.systemId === src.systemId && dst.stageId === src.stageId) {
+    if (sameCraftCellKind(dst, src)) {
         dst.qty += take;
         src.qty -= take;
         if (src.qty <= 0) factory.craftGrid[fromGridIdx] = null;
@@ -1943,8 +2023,7 @@ export function removeCraftingGridItem(factory, gridIdx, qty = Infinity) {
     const cell = factory.craftGrid[gridIdx];
     if (!cell || cell.qty <= 0) return { ok: false };
     const take = qty === Infinity ? cell.qty : Math.max(1, Math.min(cell.qty, Math.floor(qty)));
-    addMaterialToWorkbench(factory, cell.systemId, cell.stageId, take,
-        { oreId: cell.oreId, tier: cell.tier });
+    returnCraftCellEntryToInventory(factory, cell, take);
     cell.qty -= take;
     if (cell.qty <= 0) {
         factory.craftGrid[gridIdx] = null;
@@ -1960,8 +2039,7 @@ export function clearCraftingGridToInventory(factory) {
     for (let i = 0; i < FACTORY_CONFIG.craftCells; i++) {
         const cell = factory.craftGrid[i];
         if (cell && cell.qty > 0) {
-            addMaterialToWorkbench(factory, cell.systemId, cell.stageId, cell.qty,
-                { oreId: cell.oreId, tier: cell.tier });
+            returnCraftCellEntryToInventory(factory, cell, cell.qty);
             factory.craftGrid[i] = null;
             movedAny = true;
         }
@@ -1976,7 +2054,36 @@ export function pullGhostCellFromInventory(factory, gridIdx) {
     const ghost = factory.craftGhost[gridIdx];
     if (!ghost) return { ok: false, reason: 'No ghost in this cell' };
     const cur = factory.craftGrid[gridIdx];
-    if (cur && (cur.systemId !== ghost.systemId || cur.stageId !== ghost.stageId)) {
+
+    if (isMachineItem(ghost)) {
+        const minTier = normalizeMachineTier(ghost.tier);
+        if (cur && (!isMachineItem(cur) || cur.machineId !== ghost.machineId || normalizeMachineTier(cur.tier) < minTier)) {
+            return { ok: false, reason: 'Cell holds a different item' };
+        }
+        const haveInCell = cur ? cur.qty : 0;
+        const needed = ghost.qty - haveInCell;
+        if (needed <= 0) return { ok: false, reason: 'Cell already satisfied' };
+
+        // Prefer the lowest-tier matching machine in Inventory first
+        let bestIdx = -1;
+        let bestTier = Infinity;
+        for (let i = 0; i < factory.workbenchSlots.length; i++) {
+            const s = factory.workbenchSlots[i];
+            if (!s || !isMachineItem(s) || s.qty <= 0) continue;
+            const sTier = normalizeMachineTier(s.tier);
+            if (s.machineId === ghost.machineId && sTier >= minTier && sTier < bestTier) {
+                bestTier = sTier;
+                bestIdx = i;
+            }
+        }
+        if (bestIdx < 0) {
+            const m = findMachine(ghost.machineId);
+            return { ok: false, reason: `Need ${m ? m.name : ghost.machineId} T${minTier}+ in Inventory` };
+        }
+        return placeInventoryItemOnWorkbench(factory, bestIdx, gridIdx, needed);
+    }
+
+    if (cur && (isMachineItem(cur) || cur.systemId !== ghost.systemId || cur.stageId !== ghost.stageId)) {
         return { ok: false, reason: 'Cell holds a different component' };
     }
     const haveInCell = cur ? cur.qty : 0;
@@ -1984,7 +2091,7 @@ export function pullGhostCellFromInventory(factory, gridIdx) {
     if (needed <= 0) return { ok: false, reason: 'Cell already satisfied' };
 
     const invIdx = factory.workbenchSlots.findIndex(
-        s => s && s.systemId === ghost.systemId && s.stageId === ghost.stageId && s.qty > 0
+        s => s && !isMachineItem(s) && s.systemId === ghost.systemId && s.stageId === ghost.stageId && s.qty > 0
     );
     if (invIdx < 0) {
         const sys = findSystem(ghost.systemId);
@@ -2050,12 +2157,7 @@ export function matchCraftingWorkbench(factory, preferredMachineId = null) {
                     for (let c = 0; c < bp.cols; c++) {
                         const req = bp.grid[r][c];
                         const placed = factory.craftGrid[(r + dr) * cols + (c + dc)];
-                        if (!req) {
-                            if (placed && placed.qty > 0) {
-                                matched = false;
-                                break;
-                            }
-                        } else if (!placed || placed.systemId !== req.systemId || placed.stageId !== req.stageId || placed.qty < req.qty) {
+                        if (!craftCellMatchesRequirement(placed, req)) {
                             matched = false;
                             break;
                         }
