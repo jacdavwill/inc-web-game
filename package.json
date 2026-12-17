@@ -8,7 +8,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "preview": "node server.js",
-    "lint": "node --check server.js js/main.js js/factory.js"
+    "lint": "node --check server.js && node --check js/factory.js && node --check js/main.js"
   },
   "dependencies": {
     "express": "^5.3.0",
